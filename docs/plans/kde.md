@@ -2,11 +2,12 @@
 
 Status: in progress. rappel ran on Kubuntu as it is
 ([What step 1 found](#what-step-1-found)), the harness runs KWin, the band
-is in a layer surface, and Plasma's settings are next.
+is in a layer surface, `rappel install` accepts Plasma, and Plasma's
+settings are next.
 
 ## Why
 
-rappel runs on GNOME only (vision 4). The maintainer wants it to run on
+Before M12 rappel ran on GNOME only. The maintainer wants it to run on
 Kubuntu as it runs on Ubuntu. The target is Kubuntu 26.04 LTS, which
 shipped Plasma 6.6.4 and has had 6.6.7 in its updates since 2026-11-17
 ([kwin in Ubuntu 26.04][launchpad]). The vision already lists KDE Plasma
@@ -268,7 +269,7 @@ keys missing, and a change of the accent.
 
 ## What
 
-Six steps, each a pull request of its own unless it says otherwise.
+Seven steps, each a pull request of its own unless it says otherwise.
 
 1. **Run as it is.** Run the current release on Kubuntu 26.04 and check
    what this plan expects, by the list under
@@ -352,6 +353,9 @@ Six steps, each a pull request of its own unless it says otherwise.
    the layer surface in `docs/rendering.md`, the hotkey on KDE in
    `docs/keyboard.md`, and the changelog. Each step updates the docs of
    what it changes; this one adds what is left.
+7. **The install.** `rappel install` accepts Plasma 6.6 and newer, by the
+   version of `kwin_wayland`, next to GNOME Shell (`docs/plans/install.md`).
+   It comes before step 4, so that rappel can be tried on Kubuntu.
 
 Not in M12: the Plasma color scheme as the default palette on KDE
 (vision 14, 21 Later), and checks of the layer surface on Sway, Hyprland,
@@ -380,6 +384,8 @@ COSMIC and niri (21 Later).
 | The focus from `wl_keyboard`                   | A layer surface has no `activated` state, and the keyboard focus is what `hide-on-focus-loss`, the cursor blink and the focus reports follow                                                                                                                                                                                               |
 | Plasma's values for what Plasma leaves unset   | The portal gives no defaults ([settings.cpp][pk-kdeglobals]), and Plasma's own GTK settings take these ([configvalueprovider.cpp][gc-fonts])                                                                                                                                                                                               |
 | Watch `kdeglobals` as well as the signals      | The portal signals five of its keys ([settings.cpp][pk-kdeglobals])                                                                                                                                                                                                                                                                        |
+| Plasma 6.6 as the floor of the install         | Kubuntu 26.04 ships it, and rappel is not checked on an older one                                                                                                                                                                                                                                                                          |
+| The version of KWin for that of Plasma         | KWin is the part of Plasma that rappel needs most, and `kwin_wayland --version` answers without a session too, so an install over ssh can check it                                                                                                                                                                                         |
 
 [kwin-scripting]: https://develop.kde.org/docs/plasma/kwin/
 [kwin-eis]: https://invent.kde.org/plasma/kwin/-/blob/v6.6.4/src/plugins/eis/eisbackend.cpp#L106-L132
@@ -427,6 +433,11 @@ COSMIC and niri (21 Later).
 - Step 5 changes every compositor that offers xdg-decoration, wlroots
   ones too: window mode and the About window get the compositor's frame
   instead of rappel's.
+- Step 7 changes the check of `rappel install` on systems with both
+  desktops:
+  - In a session of Plasma the version of GNOME Shell no longer counts.
+  - Outside a session, as over ssh with `--unattended`, a GNOME Shell
+    older than 50 no longer stops the install when Plasma is new enough.
 
 [kwin-layer]: https://invent.kde.org/plasma/kwin/-/blob/v6.6.4/src/window.cpp#L594-L596
 [kwin-fade]: https://invent.kde.org/plasma/kwin/-/blob/v6.6.4/src/plugins/fade/package/contents/code/main.js#L60
@@ -455,10 +466,13 @@ COSMIC and niri (21 Later).
 
 ## To verify by hand
 
-On Kubuntu 26.04, with rappel installed by `cargo xtask install-dev`,
-once the check of the system of `rappel install` accepts Plasma
-(`docs/plans/install.md`):
+On Kubuntu 26.04, with rappel installed by `rappel install` in a terminal
+of the session:
 
+- The install names what it wrote and starts rappel, whose icon shows in
+  the system tray without a new login. Seen in the virtual machine, as
+  were an install over ssh with `--unattended`, one over a running rappel,
+  and `rappel uninstall`.
 - After login, rappel runs, and its icon shows in the system tray.
 - The first start asks to confirm the hotkey; after a restart of rappel
   it asks no more.
@@ -487,6 +501,7 @@ once the check of the system of `rappel install` accepts Plasma
 - [x] Run as it is
 - [x] The harness on KWin
 - [x] The band in a layer surface
+- [x] The install
 - [ ] Plasma's settings
 - [ ] The frame from KWin
 - [ ] Docs and the changelog

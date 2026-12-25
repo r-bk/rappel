@@ -84,6 +84,10 @@ GlobalShortcuts portal passes activation tokens since GNOME 50
 Ubuntu 26.04 LTS ships GNOME 50
 ([release notes](https://documentation.ubuntu.com/release-notes/26.04/summary-for-lts-users/)).
 
+KDE Plasma 6.6 is the floor on Plasma, since Kubuntu 26.04 LTS ships it
+([kwin in Ubuntu 26.04](https://launchpad.net/ubuntu/resolute/+source/kwin))
+and rappel is not checked on an older one (`docs/plans/kde.md`).
+
 ## 5. Features
 
 ### 5.1 Drop-down
@@ -1553,13 +1557,13 @@ does on Wayland: through the Settings portal, with `ReadAll` and the
   - `rappel terminfo install [<dir>]` installs it in `/etc/terminfo`, or
     in the directory given
   - `rappel install` checks that rappel supports the system and, unless
-    given `--unattended`, that it runs in a GNOME session on Wayland,
-    and, unless given `--allow-downgrade`, that the rappel it replaces is
-    not newer, then installs the binary that runs it into the user's home,
-    with its desktop file, D-Bus service file, user unit, icons and the
-    completion script of the shell that runs it, creates the directory of
-    `config.kdl` (15), and starts its unit when the unit is not active
-    (M14)
+    given `--unattended`, that it runs in a GNOME or KDE Plasma session
+    on Wayland, and, unless given `--allow-downgrade`, that the rappel
+    it replaces is not newer, then installs the binary that runs it into
+    the user's home, with its desktop file, D-Bus service file, user
+    unit, icons and the completion script of the shell that runs it,
+    creates the directory of `config.kdl` (15), and starts its unit when
+    the unit is not active (M14)
   - `rappel uninstall` removes the hooks of Claude Code and what the
     install wrote, but leaves `config.kdl` and the saved tabs, with their
     directories, and a running rappel alone. Given `--purge`, it removes

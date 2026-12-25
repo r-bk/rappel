@@ -45,8 +45,13 @@ carries a script that fetches it.
   [libvulkan1](https://packages.ubuntu.com/resolute/libvulkan1)).
   rappel builds SQLite in. The binary links only glibc, `libgcc_s` and
   `libxkbcommon`, and opens the others when it starts.
+- The image of the Kubuntu 26.04.1 desktop carries the same libraries,
+  `mesa-vulkan-drivers`, `curl` and `wget`
+  ([manifest](https://cdimage.ubuntu.com/kubuntu/releases/26.04/release/kubuntu-26.04.1-desktop-amd64.manifest)).
 - `gnome-shell --version` prints `GNOME Shell <version>`
-  ([main.c](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/50.0/src/main.c#L501-L508)).
+  ([main.c](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/50.0/src/main.c#L501-L508)),
+  and `kwin_wayland --version` prints `kwin <version>`
+  ([main.cpp](https://invent.kde.org/plasma/kwin/-/blob/v6.6.4/src/main.cpp#L165-L169)).
   `XDG_CURRENT_DESKTOP` is a colon-separated list of desktop names
   ([desktop entry spec](https://specifications.freedesktop.org/desktop-entry-spec/latest/recognized-keys.html)).
   The XDG base directory spec names `$HOME/.local/bin` for the user's
@@ -73,15 +78,19 @@ carries a script that fetches it.
      Before it writes anything, it checks that rappel
      supports the system, and else names what is missing and writes
      nothing: GNOME Shell 50 or newer, as `gnome-shell --version`
-     reports it, a GNOME session when the command runs in a graphical
-     one (`XDG_CURRENT_DESKTOP`), a session other than X11
+     reports it, or KDE Plasma 6.6 or newer, as `kwin_wayland --version`
+     reports it, a session of one of the two when the command runs in a
+     graphical one (`XDG_CURRENT_DESKTOP`), a session other than X11
      (`XDG_SESSION_TYPE`), a Vulkan adapter, as the renderer asks wgpu
      for one, `libwayland-client`, as wayland-sys loads it, and
-     fontconfig, as `rappel-text` opens it. When the system lacks only
-     some of the last three, it names the `sudo apt install` command that
-     adds them on Ubuntu, and does not run it.
+     fontconfig, as `rappel-text` opens it. In a session of GNOME or of
+     Plasma only the version of that desktop counts, and elsewhere one
+     of the two is enough. When the system lacks only some of the last
+     three, it names the `sudo apt install` command that adds them on
+     Ubuntu, and does not run it.
    - Unless given `--unattended`, it then checks that it runs in a
-     terminal of the GNOME session on Wayland that it installs for:
+     terminal of the GNOME or Plasma session on Wayland that it installs
+     for:
      `XDG_CURRENT_DESKTOP` is set, `XDG_SESSION_TYPE` is `wayland`, and
      a compositor accepts a connection on the socket that
      `WAYLAND_DISPLAY` names, found as libwayland-client finds it. Else
@@ -242,7 +251,7 @@ in a commit of its own.
 | The binary installs itself                                              | One implementation for developers and users, tested in Rust, and a script short enough to read before running it                                                                                                                                                                                                                                                                                                                                                 |
 | Build the data files into the binary                                    | The binary alone can install and uninstall, whatever directory it was unpacked in                                                                                                                                                                                                                                                                                                                                                                                |
 | The binary copies the documents                                         | Only rappel then knows the data directory, `XDG_DATA_HOME` included, and `uninstall` removes what `install` put there                                                                                                                                                                                                                                                                                                                                            |
-| Check the system before writing anything                                | Chosen by the maintainer. rappel supports GNOME 50 and newer (vision 4), and elsewhere the installed unit would fail at every login. `gnome-shell --version` answers outside a session too, as over ssh, and `XDG_CURRENT_DESKTOP` tells the session of another desktop apart on a system that also has GNOME. Plasma joins with M12                                                                                                                             |
+| Check the system before writing anything                                | Chosen by the maintainer. rappel supports GNOME 50 and Plasma 6.6 and newer (vision 4), and elsewhere the installed unit would fail at every login. `gnome-shell --version` and `kwin_wayland --version` answer outside a session too, as over ssh, and `XDG_CURRENT_DESKTOP` names the desktop of the session on a system that has more than one                                                                                                                |
 | Check for a Vulkan adapter and the libraries that rappel opens          | Running the binary proves only glibc and `libxkbcommon`, which it links. Without a Vulkan driver and its loader, `libwayland-client` or fontconfig, rappel would fail at its first start and the hotkey would do nothing. The search for an adapter takes about 2 s                                                                                                                                                                                              |
 | Ask wayland-sys whether `libwayland-client` loads                       | It has the one safe check of the library, and the tree holds it already through wayland-backend                                                                                                                                                                                                                                                                                                                                                                  |
 | Name the command of apt, and do not run it                              | Chosen by the maintainer. apt needs root, which this install avoids. On Ubuntu 26.04 GNOME Shell brings every library but the Vulkan driver, which `libvulkan1` only recommends (Sources). `mesa-vulkan-drivers` holds a software driver too, so an install of it unasked could hide that the driver of the GPU is missing                                                                                                                                       |
@@ -294,9 +303,9 @@ in a commit of its own.
   editor, installs the completion script of `$SHELL` when that is bash or
   fish, and the shell above `sh` or `dash` counts rather than them. Until
   now it installed no script then.
-- `install-dev` refuses a system without GNOME Shell 50 or newer, the
-  session of another desktop, and a library that rappel opens and that
-  does not load.
+- `install-dev` refuses a system with neither GNOME Shell 50 or newer nor
+  KDE Plasma 6.6 or newer, the session of another desktop, and a library
+  that rappel opens and that does not load.
 - `install-dev` only warns when the start of the unit fails.
 - `install-dev` stops before it writes anything when no user manager
   runs. Until now it wrote the files and then failed.
@@ -305,8 +314,8 @@ in a commit of its own.
 - `cargo xtask uninstall-dev` builds rappel first. Until now it ran no
   build.
 - `install-dev` refuses root.
-- `install-dev` refuses to run outside a GNOME session on Wayland, such
-  as over ssh, and refuses an X11 session.
+- `install-dev` refuses to run outside a GNOME or Plasma session on
+  Wayland, such as over ssh, and refuses an X11 session.
 - `install-dev` and `uninstall-dev` print what `rappel install` and
   `rappel uninstall` print: the files on stdout, each as it is done, and
   the notes on stderr after `rappel:`. Until now they printed the files
@@ -319,10 +328,10 @@ in a commit of its own.
 ## Limits
 
 - A system with a glibc older than Ubuntu 26.04's cannot run the binary.
-- The release is checked on Ubuntu 26.04 with GNOME alone. Ubuntu 26.10
-  and Fedora with GNOME 50 pass the check of the system and are expected
-  to carry the same libraries, unchecked. Other desktops are refused
-  until their milestone, such as M12 for Plasma.
+- The install is checked on Ubuntu 26.04 with GNOME and on Kubuntu 26.04
+  alone. Ubuntu 26.10 and Fedora, with GNOME 50 or Plasma 6.6, pass the
+  check of the system and are expected to carry the same libraries,
+  unchecked. Other desktops are refused until they are supported.
 - No archive for aarch64.
 - The line needs `wget` or `curl`.
 - A new release arrives only when the user runs the line again, and
@@ -372,7 +381,9 @@ On a fresh Ubuntu 26.04 with GNOME, in a new account without `sudo`:
   fetches nothing; the commands under Check an archive and Check an
   installed rappel in `README.md` verify the archive and
   `~/.local/bin/rappel` too;
-- on Kubuntu 26.04 the line names what is missing and writes nothing;
+- on Kubuntu 26.04 the line installs rappel too (`docs/plans/kde.md`), and
+  in the session of another desktop, such as Sway, it names what is missing
+  and writes nothing;
 - `rappel uninstall` removes every file that the install wrote, and
   nothing of rappel starts at the next login.
 
