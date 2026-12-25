@@ -21,6 +21,7 @@ architecture and the roadmap.
 | `docs/keyboard.md`              | how rappel reads the keyboard, for beginners |
 | `docs/claude.md`                | what rappel does with Claude Code            |
 | `xtask/`                        | the check pipeline, run as `cargo xtask`     |
+| `xtask/kubuntu/`                | the image and the setup of the Kubuntu VM    |
 | `deny.toml`                     | dependency policy, checked by cargo-deny     |
 | `.github/CODEOWNERS`            | the default owner of every file              |
 | `.github/workflows/check.yml`   | the CI, which runs `cargo xtask check`       |
@@ -105,6 +106,10 @@ instructions go to `~/.claude/CLAUDE.md`, which does not count.
 - `cargo xtask fuzz [option...]` runs the fuzz target of `rappel-vt` with
   cargo-fuzz on the nightly toolchain, until it finds a crash or is
   stopped. The options go to libFuzzer, such as `-max_total_time=600`.
+- `cargo xtask kubuntu <command>` runs Kubuntu 26.04 in a virtual machine
+  (`CONTRIBUTING.md`, Kubuntu), for the checks on KDE Plasma that are done
+  by hand (`docs/plans/kde.md`). It lives in `rappel-kubuntu` of the data
+  directory, or where `RAPPEL_KUBUNTU_DIR` says.
 - `cargo +nightly fmt -- --config imports_granularity=Crate` merges the
   imports from each crate. Run `cargo fmt` after it, because the check
   runs the pinned rustfmt.

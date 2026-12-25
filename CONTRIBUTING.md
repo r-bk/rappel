@@ -70,6 +70,48 @@ Leave the `bin` directory of the virtual environment off the `PATH`: its
 `python3` would hide the one of the system, with which the harness starts
 python-dbusmock.
 
+## Kubuntu
+
+`cargo xtask kubuntu` runs Kubuntu 26.04 in a virtual machine, to see what
+rappel does on KDE Plasma. It needs Docker, KVM, curl and ssh, 20 GB of
+disk, and 8 GB of memory while it runs. The machine lives in
+`~/.local/share/rappel-kubuntu`; set `RAPPEL_KUBUNTU_DIR` to keep it
+elsewhere.
+
+1. `cargo xtask kubuntu create` builds the image that holds QEMU, and
+   downloads and verifies the ISO of Kubuntu, which is 5 GB.
+2. `cargo xtask kubuntu start --installer` boots that ISO. Open the screen
+   with `remote-viewer vnc://127.0.0.1:5901`, from the package
+   `virt-viewer`, or in a browser at <http://127.0.0.1:6080/vnc.html>.
+   Install Kubuntu on the whole disk, with an English (US) keyboard and a
+   user named `rappel` that logs in without asking for the password. Then
+   shut the machine down from its menu instead of restarting it.
+3. `cargo xtask kubuntu start` boots the installed Kubuntu. Run this in its
+   terminal, which installs the updates and the ssh server, lets `rappel`
+   use sudo without a password, and turns the screen lock and the sleep
+   off:
+
+   ```sh
+   wget http://10.0.2.2:6080/setup.sh && sh setup.sh
+   ```
+
+4. `cargo xtask kubuntu stop` and `cargo xtask kubuntu save` keep this
+   state. `cargo xtask kubuntu reset` goes back to it later, and drops
+   everything done in the machine since. A later `save`, such as after
+   an update of Kubuntu, replaces the state.
+
+`shell` runs a command in the machine, and `session` runs one in its
+graphical session. `shell` copies files too:
+
+```sh
+cargo xtask kubuntu shell 'cat > rappel.tar.gz' < rappel.tar.gz
+```
+
+The ports of the machine are open on 127.0.0.1 only, but without a
+password, so any user of the computer can see and control it while it
+runs. To remove the machine, delete its directory and run
+`docker network rm rappel-kubuntu` and `docker image rm rappel-kubuntu-qemu`.
+
 ## Measurements
 
 `measure`, a binary of `rappel-harness`, times in the harness session
