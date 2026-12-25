@@ -78,12 +78,13 @@ instructions go to `~/.claude/CLAUDE.md`, which does not count.
   `RAPPEL_HARNESS_NO_FAIL_FAST` is set, as the CI does to show every
   failure of a run.
 - `cargo xtask install-dev` builds rappel in release and runs
-  `rappel install --allow-downgrade` of the build, which replaces a newer
-  release too. That checks that rappel supports the system and that it
-  runs in a GNOME session on Wayland, copies the build to `~/.local/bin`,
-  and installs its desktop file, its D-Bus service file, its systemd user
-  unit and its icons into the user's data directory, with the commands
-  pointing at that copy, then creates the directory of `config.kdl`,
+  `rappel install --allow-downgrade` of the build, which replaces a
+  newer release too. That checks that rappel supports the system and
+  that it runs in a GNOME or KDE Plasma session on Wayland, copies the
+  build to `~/.local/bin`, and installs its desktop file, its D-Bus
+  service file, its systemd user unit and its icons into the user's data
+  directory, with the commands pointing at that copy, then creates the
+  directory of `config.kdl`,
   reloads systemd, enables the unit and starts it when it is not active.
   The portal Registry needs the desktop file for the hotkey (vision 8.5).
   It updates the modification time of the icon theme's directory, since

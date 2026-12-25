@@ -13,13 +13,14 @@ usage ([docs/claude.md](docs/claude.md)).
 
 ## What it needs
 
-- GNOME Shell 50 or newer on Wayland, such as on Ubuntu 26.04
+- GNOME Shell 50 or newer, or KDE Plasma 6.6 or newer, on Wayland, such
+  as on Ubuntu 26.04 and Kubuntu 26.04
 - an x86_64 machine with a Vulkan driver, such as Mesa's
 
 ## Install
 
-Run this in a terminal of the GNOME session where you use rappel, as
-yourself and without `sudo`:
+Run this in a terminal of the GNOME or Plasma session where you use
+rappel, as yourself and without `sudo`:
 
 ```sh
 curl -fsSL https://github.com/r-bk/rappel/releases/latest/download/install.sh | sh
@@ -33,13 +34,13 @@ wget -nv -O- https://github.com/r-bk/rappel/releases/latest/download/install.sh 
 
 The script fetches the archive of the latest release, checks it against
 the release's `SHA256SUMS` and runs `rappel install`. That checks that
-rappel supports the system and that it runs in a GNOME session on
-Wayland before it writes anything, and installs rappel into your home:
+rappel supports the system and that it runs in a GNOME or Plasma session
+on Wayland before it writes anything, and installs rappel into your home:
 the binary into `~/.local/bin`, and its desktop file, D-Bus service,
 systemd user unit, icons and licenses into `~/.local/share`. It creates
 `~/.config/rappel` for your settings, which go to `config.kdl` there, and
 `rappel config defaults` prints every setting. Then it starts rappel. On
-its first start GNOME asks you to confirm the hotkey.
+its first start the desktop asks you to confirm the hotkey.
 
 To update, run the same command again. To install a given release, put
 `download/<version>` in place of `latest/download`. The install refuses
