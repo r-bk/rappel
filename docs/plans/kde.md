@@ -1,7 +1,8 @@
 # M12 KDE: rappel on Kubuntu as on Ubuntu
 
-Status: planned. The code waits for a way to develop and test rappel on
-KDE ([Waiting on a way to test](#waiting-on-a-way-to-test)).
+Status: in progress. rappel ran on Kubuntu as it is
+([What step 1 found](#what-step-1-found)), and the harness on KWin is
+next.
 
 ## Why
 
@@ -32,7 +33,8 @@ v6.6.7, where none of these facts changed:
   names keys and the values it takes when they are missing
   ([source][gtk-config]).
 
-Nothing was run on KWin. Step 1 checks what this plan expects.
+They were read before anything was run on KWin. Step 1 checked what this
+plan expects ([What step 1 found](#what-step-1-found)).
 
 [kwin]: https://invent.kde.org/plasma/kwin/-/tree/v6.6.4
 [portal-kde]: https://invent.kde.org/plasma/xdg-desktop-portal-kde/-/tree/v6.6.4
@@ -191,7 +193,7 @@ ext-background-effect (8.1).
 
 ## What Kubuntu 26.04 would show today
 
-Expected from the sources, not run:
+Expected from the sources, before step 1 ran it:
 
 - The band works as on GNOME (vision 8.4): a maximized transparent
   toplevel with the band inside it. It keeps GNOME's limits: it shows in
@@ -214,21 +216,55 @@ Expected from the sources, not run:
 
 [kwin-csd]: https://invent.kde.org/plasma/kwin/-/blob/v6.6.4/src/xdgshellwindow.cpp#L1543-L1584
 
-## Waiting on a way to test
+## The virtual machine
 
-The maintainer develops on Ubuntu with GNOME. Each step below needs
-rappel run on KWin, and the definition of done needs tests. Ways that
-the maintainer may choose from:
+The maintainer develops on Ubuntu with GNOME, and chose a virtual machine
+with Kubuntu 26.04 for step 1 and for the checks by hand. `cargo xtask
+kubuntu` creates and runs it, takes screenshots, and sends keys and
+clicks, so that agents can use it too (`CONTRIBUTING.md`, Kubuntu). It
+draws in software, as the tests of rappel do (vision 20).
 
-- A Kubuntu 26.04 virtual machine, for step 1 and the checks by hand.
-  rappel already renders on lavapipe in its tests (vision 20), so a
-  machine without a GPU of its own can run it.
-- KWin, xdg-desktop-portal-kde and kglobalacceld installed on the
-  development machine, for the harness of step 2.
-- Plasma installed next to GNOME, as a second session on the same
-  machine.
+It takes no place in the CI: Kubuntu is installed in it by hand, and its
+disk takes 14 GB. The tests are the work of the harness of step 2.
 
-Step 1 starts once the maintainer has chosen.
+## What step 1 found
+
+Step 1 ran the release 0.24.0 on 2026-12-25. For its install alone, a
+`gnome-shell` that prints `GNOME Shell 50.1` and
+`XDG_CURRENT_DESKTOP=GNOME` stood in for GNOME.
+
+| Check                    | What rappel 0.24.0 does on Plasma 6.6.7                                                                             |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------- |
+| Install                  | `rappel install` names what it lacks, writes nothing and fails                                                      |
+| Login                    | rappel runs, and its icon shows in the system tray and toggles the band, but is almost as dark as the panel         |
+| Hotkey                   | Plasma asks once to confirm it, and no more after a restart of rappel or a new login                                |
+| Focus at Low             | the hotkey shows the band with the focus, from another window too                                                   |
+| Focus at Medium          | the band shows without the focus and below the active window, and a second press of the hotkey does not change that |
+| Placement                | the band shows at the top centre, and a click beside it reaches the desktop                                         |
+| Task manager and alt-tab | the band is in both, which step 3 changes                                                                           |
+| `hide-on-focus-loss`     | a click on the desktop hides the band, a click on Plasma's panel does not                                           |
+| Notifications            | they show, and a click on one shows the band with the focus                                                         |
+| Bell                     | the notification of `notify-on-bell` shows                                                                          |
+| Style                    | a change of the dark or light style applies live                                                                    |
+| Scale of 115%            | the text is sharp                                                                                                   |
+
+Step 1 also found the cause of two problems, the dark icon and one with
+dead keys:
+
+- Plasma colors an SVG icon only through a `style` element whose id is
+  `current-color-scheme` ([kiconloader.cpp][ki-style]), which rappel's
+  symbolic icon lacks. With that element, and its shapes in the class
+  `ColorScheme-Text`, the icon took the color of the others in the tray.
+  Step 4 adds it.
+- Dead keys lose their accent in the locale `en_IL`, which the installer
+  sets for a user in Israel: xkbcommon takes the Compose file of
+  ISO 8859-1 for it and cannot read that. Konsole loses them too, and
+  with `en_US.UTF-8` they work in rappel, so M12 leaves this alone.
+
+Not checked yet: an input method, what text Plasma draws with the Xft
+keys missing, and a change of the accent.
+
+[ki-style]: https://invent.kde.org/frameworks/kiconthemes/-/blob/v6.24.0/src/kiconloader.cpp#L691
 
 ## What
 
@@ -282,8 +318,8 @@ Six steps, each a pull request of its own unless it says otherwise.
    namespaces, by the table above.
    - A font, the animations, the double click or the cursor blink that
      Plasma leaves unset takes the value of the table on KDE, not GNOME's.
-     Unset antialiasing, subpixel order and hinting take what step 1
-     finds that Plasma draws.
+     Unset antialiasing, subpixel order and hinting take what Plasma
+     draws, which step 1 left unchecked.
    - The fonts are strings of `QFont::toString`, such as
      `Hack,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1`, which start with the
      family and the size in points ([QFont][qfont]).
@@ -295,6 +331,9 @@ Six steps, each a pull request of its own unless it says otherwise.
    - The cursor theme, the cursor size and the window buttons keep their
      defaults: rappel takes the pointer from cursor-shape, and step 5
      leaves the buttons to KWin.
+   - The symbolic icon gets the style element that Plasma colors icons
+     through ([What step 1 found](#what-step-1-found)). How GNOME's tray
+     then draws it is not checked.
 5. **The frame from KWin (vision 8.7).** Where the compositor offers
    xdg-decoration, window mode and the About window ask for a frame
    drawn by the compositor, and rappel leaves out its own. Optional for
@@ -322,7 +361,9 @@ COSMIC and niri (21 Later).
 | Decision                                       | Reason                                                                                                                                                                                                                                                                                    |
 | ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Kubuntu 26.04 and Plasma 6.6 as the target     | The maintainer wants rappel on Kubuntu as on Ubuntu, and Ubuntu's target is 26.04 LTS (vision 4)                                                                                                                                                                                          |
-| Wait for a way to test before the code         | The maintainer chose it. Each step changes how rappel behaves on KWin, which the GNOME harness cannot show                                                                                                                                                                                |
+| Test in a virtual machine before the code      | The maintainer chose it. Each step changes how rappel behaves on KWin, which the GNOME harness cannot show                                                                                                                                                                                |
+| QEMU in a container for the virtual machine    | The host then needs no QEMU of its own, and QEMU takes keys and clicks from a program ([input-send-event][qemu-input])                                                                                                                                                                   |
+| Software drawing in the virtual machine        | Through [Venus][venus], which gives the guest the GPU of the host, the text of rappel came out corrupted, while software drew it right in the same machine. The cause is not known                                                                                                        |
 | A layer surface as the parent, not as the band | A layer surface hides by a null buffer, and a new one needs a surface without a buffer ([wlr-layer-shell][layer-spec]), while Mesa's swapchain owns the band's buffers                                                                                                                    |
 | The parent anchored to all four edges          | Its configure gives the area that the placement of 8.3 lays the band out in, and KWin focuses such a surface without a token also above Low ([activation.cpp][kwin-overlay])                                                                                                              |
 | A new parent on each show                      | The hotkey brings no token on KDE, and KWin focuses a layer surface when it maps ([workspace.cpp][kwin-low]). A parent hidden by a null buffer would map anew too ([layershellv1window.cpp][kwin-remap]), but a new parent keeps one way to show and hide for both compositors (ADR 0002) |
@@ -330,6 +371,8 @@ COSMIC and niri (21 Later).
 | Plasma's values for what Plasma leaves unset   | The portal gives no defaults ([settings.cpp][pk-kdeglobals]), and Plasma's own GTK settings take these ([configvalueprovider.cpp][gc-fonts])                                                                                                                                              |
 | Watch `kdeglobals` as well as the signals      | The portal signals five of its keys ([settings.cpp][pk-kdeglobals])                                                                                                                                                                                                                       |
 
+[qemu-input]: https://www.qemu.org/docs/master/interop/qemu-qmp-ref.html#command-QMP-ui.input-send-event
+[venus]: https://docs.mesa3d.org/drivers/venus.html
 [kwin-remap]: https://invent.kde.org/plasma/kwin/-/blob/v6.6.4/src/layershellv1window.cpp#L303-L306
 
 ## Hidden behaviour changes
@@ -353,7 +396,7 @@ COSMIC and niri (21 Later).
     fading. Today the portal gives `reduced-motion` then, while
     `enable-animations` keeps GNOME's default, so the band only fades
     (`Motion::of` in `crates/rappel/src/toggle.rs`).
-  - Antialiasing, subpixel order and hinting change as step 1 decides.
+  - Antialiasing, subpixel order and hinting change to what Plasma draws.
 - Step 5 changes every compositor that offers xdg-decoration, wlroots
   ones too: window mode and the About window get the compositor's frame
   instead of rappel's.
@@ -404,8 +447,8 @@ once the check of the system of `rappel install` accepts Plasma
 ## Progress
 
 - [x] Plan
-- [ ] A way to test on KDE
-- [ ] Run as it is
+- [x] A way to test on KDE
+- [x] Run as it is
 - [ ] The harness on KWin
 - [ ] The band in a layer surface
 - [ ] Plasma's settings
