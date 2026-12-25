@@ -1,4 +1,6 @@
 mod capture;
+mod input;
+mod kwin;
 mod measure;
 pub mod reference;
 mod session;
@@ -15,6 +17,6 @@ pub use measure::{
     run_to_end, summary,
 };
 pub use session::{
-    App, Client, Recording, Session, SessionOptions, Setting, TransientUnit, Window,
+    App, Client, Desktop, Recording, Session, SessionOptions, Setting, TransientUnit, Window,
 };
 pub use status::{StatusItem, Watcher};

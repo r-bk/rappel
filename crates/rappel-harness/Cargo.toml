@@ -8,7 +8,8 @@ publish.workspace = true
 
 [dependencies]
 pipewire = "0.10"
-rustix = { workspace = true, features = ["fs", "process", "time"] }
+reis = "0.7"
+rustix = { workspace = true, features = ["event", "fs", "process", "time"] }
 serde = { version = "1", features = ["derive"] }
 serde_json.workspace = true
 tighterror.workspace = true

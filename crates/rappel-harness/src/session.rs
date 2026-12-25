@@ -30,10 +30,11 @@ use crate::{
     Area, Error, Frame,
     capture::{self, Recorder},
     errors::kind::*,
+    kwin::{self, Kwin},
     status::Watcher,
 };
 
-const READY_TIMEOUT: Duration = Duration::from_secs(30);
+pub(crate) const READY_TIMEOUT: Duration = Duration::from_secs(30);
 const STOP_TIMEOUT: Duration = Duration::from_secs(5);
 const POLL: Duration = Duration::from_millis(20);
 const WAYLAND_DISPLAY: &str = "wayland-harness";
@@ -68,6 +69,8 @@ show-banners=false
 [org/gnome/shell]
 welcome-dialog-last-shown-version='999'
 ";
+const GNOME_SHELL: &str = "gnome-shell";
+const KWIN: &str = "kwin_wayland";
 const SYSTEM_SERVICES: &str = "/usr/share/dbus-1/services";
 const PORTAL_SERVICES: [&str; 3] = [
     "org.freedesktop.portal.Desktop",
@@ -93,8 +96,45 @@ global.get_window_actors().map(actor => {
 
 static SESSIONS: AtomicU32 = AtomicU32::new(0);
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Desktop {
+    #[default]
+    Gnome,
+    Kwin,
+}
+
+impl Desktop {
+    pub fn is_installed(self) -> bool {
+        std::env::var_os("PATH").is_some_and(|path| {
+            std::env::split_paths(&path).any(|dir| dir.join(self.compositor()).is_file())
+        })
+    }
+
+    fn compositor(self) -> &'static str {
+        match self {
+            Desktop::Gnome => GNOME_SHELL,
+            Desktop::Kwin => KWIN,
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Desktop::Gnome => "GNOME",
+            Desktop::Kwin => "KDE",
+        }
+    }
+
+    fn portal_services(self) -> &'static [&'static str] {
+        match self {
+            Desktop::Gnome => &PORTAL_SERVICES,
+            Desktop::Kwin => &kwin::PORTAL_SERVICES,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SessionOptions {
+    pub desktop: Desktop,
     pub width: u32,
     pub height: u32,
     pub monitors: u32,
@@ -105,6 +145,7 @@ pub struct SessionOptions {
 impl Default for SessionOptions {
     fn default() -> Self {
         SessionOptions {
+            desktop: Desktop::default(),
             width: 1280,
             height: 800,
             monitors: 1,
@@ -142,12 +183,14 @@ pub struct Window {
 }
 
 pub struct Session {
+    desktop: Desktop,
     dir: PathBuf,
     processes: Vec<(&'static str, Child)>,
     session_bus: String,
     system_bus: String,
     bus: Option<zbus::Connection>,
     remote: Option<Remote>,
+    kwin: Option<Kwin>,
     keep: bool,
 }
 
@@ -164,12 +207,14 @@ impl Session {
             DIR_FAILED
         })?;
         let mut session = Session {
+            desktop: options.desktop,
             dir,
             processes: Vec::new(),
             session_bus: String::new(),
             system_bus: String::new(),
             bus: None,
             remote: None,
+            kwin: None,
             keep: false,
         };
         session.prepare(&options.apps, &options.settings).map_err(|error| {
@@ -189,6 +234,10 @@ impl Session {
 
     pub fn dir(&self) -> &Path {
         &self.dir
+    }
+
+    pub fn desktop(&self) -> Desktop {
+        self.desktop
     }
 
     pub fn wayland_socket(&self) -> PathBuf {
@@ -228,6 +277,17 @@ impl Session {
     }
 
     pub fn eval<T: DeserializeOwned>(&self, script: &str) -> Result<T, Error> {
+        let result = match &self.kwin {
+            Some(kwin) => kwin.eval(self.bus.as_ref().ok_or(NOT_READY)?, script)?,
+            None => self.eval_in_shell(script)?,
+        };
+        serde_json::from_str(&result).map_err(|error| {
+            tracing::info!(%error, result, "the result of the script is not the expected JSON");
+            BAD_REPLY.into()
+        })
+    }
+
+    fn eval_in_shell(&self, script: &str) -> Result<String, Error> {
         let reply = self.call(
             "org.gnome.Shell",
             "/org/gnome/Shell",
@@ -240,21 +300,23 @@ impl Session {
             tracing::info!(script, result, "GNOME Shell cannot evaluate the script");
             return EVAL_FAILED.into();
         }
-        serde_json::from_str(&result).map_err(|error| {
-            tracing::info!(%error, result, "the result of the script is not the expected JSON");
-            BAD_REPLY.into()
-        })
+        Ok(result)
     }
 
     pub fn shell_version(&self) -> Result<u32, Error> {
+        self.expect_gnome("the version of GNOME Shell")?;
         self.eval("parseInt(Config.PACKAGE_VERSION)")
     }
 
     pub fn windows(&self) -> Result<Vec<Window>, Error> {
-        self.eval(WINDOWS_SCRIPT)
+        self.eval(match self.desktop {
+            Desktop::Gnome => WINDOWS_SCRIPT,
+            Desktop::Kwin => kwin::WINDOWS_SCRIPT,
+        })
     }
 
     pub fn activation_token(&self, app_id: &str) -> Result<String, Error> {
+        self.expect_gnome("an activation token")?;
         let file = serde_json::to_string(&format!("{app_id}.desktop")).map_err(|error| {
             tracing::info!(%error, app_id, "cannot quote the name of the desktop file");
             BAD_REPLY
@@ -298,6 +360,7 @@ impl Session {
         setter: &str,
         value: &str,
     ) -> Result<(), Error> {
+        self.expect_gnome("a change of a setting")?;
         let (schema_id, name) = (quote(schema, schema, key)?, quote(key, schema, key)?);
         let set: bool = self.eval(&format!(
             "(() => {{
@@ -316,12 +379,17 @@ impl Session {
 
     pub fn frame(&self) -> Result<Frame, Error> {
         let bus = self.bus.as_ref().ok_or(NOT_READY)?;
+        if self.desktop == Desktop::Kwin {
+            let screen: String = self.eval("workspace.screens[0].name")?;
+            return kwin::frame(bus, &screen);
+        }
         let cast = DropGuard::new(create_cast(bus)?, |cast| stop_cast(bus, &cast));
         let node = start_cast(bus, &cast)?;
         capture::capture(&self.pipewire(), node, READY_TIMEOUT)
     }
 
     pub fn record(&self, area: Area) -> Result<Recording, Error> {
+        self.expect_gnome("a recording")?;
         let bus = self.bus.as_ref().ok_or(NOT_READY)?;
         let cast = DropGuard::new(create_cast(bus)?, |cast| stop_cast(bus, &cast));
         let node = start_cast(bus, &cast)?;
@@ -343,11 +411,18 @@ impl Session {
     }
 
     pub fn hold_key(&self, keycode: u32) -> Result<(), Error> {
-        self.input("NotifyKeyboardKeycode", &(keycode, true))
+        self.key(keycode, true)
     }
 
     pub fn release_key(&self, keycode: u32) -> Result<(), Error> {
-        self.input("NotifyKeyboardKeycode", &(keycode, false))
+        self.key(keycode, false)
+    }
+
+    fn key(&self, keycode: u32, pressed: bool) -> Result<(), Error> {
+        match &self.kwin {
+            Some(kwin) => kwin.input.key(keycode, pressed),
+            None => self.input("NotifyKeyboardKeycode", &(keycode, pressed)),
+        }
     }
 
     pub fn click(&self, x: f64, y: f64) -> Result<(), Error> {
@@ -357,6 +432,9 @@ impl Session {
     }
 
     pub fn move_pointer(&self, x: f64, y: f64) -> Result<(), Error> {
+        if let Some(kwin) = &self.kwin {
+            return kwin.input.move_pointer(x, y);
+        }
         let stream = self.remote()?.stream.to_string();
         self.input("NotifyPointerMotionAbsolute", &(stream.as_str(), x, y))
     }
@@ -370,11 +448,17 @@ impl Session {
     }
 
     pub fn scroll(&self, steps: i32) -> Result<(), Error> {
-        self.input("NotifyPointerAxisDiscrete", &(VERTICAL, steps))
+        match &self.kwin {
+            Some(kwin) => kwin.input.scroll(steps),
+            None => self.input("NotifyPointerAxisDiscrete", &(VERTICAL, steps)),
+        }
     }
 
     pub fn scroll_by(&self, distance: f64) -> Result<(), Error> {
-        self.input("NotifyPointerAxis", &(0.0, distance, SOURCE_FINGER))
+        match &self.kwin {
+            Some(kwin) => kwin.input.scroll_by(distance),
+            None => self.input("NotifyPointerAxis", &(0.0, distance, SOURCE_FINGER)),
+        }
     }
 
     pub fn set_clipboard(&self, text: &str) -> Result<(), Error> {
@@ -405,7 +489,11 @@ impl Session {
             &(TEXT_UTF8,),
         )?;
         let fd: zbus::OwnedFd = reply.body().deserialize().map_err(bad_reply)?;
-        read_to_end(OwnedFd::from(fd), READY_TIMEOUT)
+        let bytes = read_to_end(OwnedFd::from(fd), READY_TIMEOUT)?;
+        String::from_utf8(bytes).map_err(|error| {
+            tracing::info!(%error, "the clipboard holds no UTF-8 text");
+            BAD_REPLY.into()
+        })
     }
 
     pub fn start_watcher(&self) -> Result<Watcher, Error> {
@@ -483,6 +571,9 @@ impl Session {
     }
 
     fn button(&self, code: u32, pressed: bool) -> Result<(), Error> {
+        if let Some(kwin) = &self.kwin {
+            return kwin.input.button(code, pressed);
+        }
         let code = i32::try_from(code).map_err(|_| {
             tracing::info!(code, "the button code does not fit the D-Bus call");
             BAD_REPLY
@@ -499,7 +590,16 @@ impl Session {
         Ok(())
     }
 
+    fn expect_gnome(&self, what: &str) -> Result<(), Error> {
+        if self.desktop == Desktop::Gnome {
+            return Ok(());
+        }
+        tracing::info!(what, "the harness offers this on GNOME Shell alone");
+        UNSUPPORTED.into()
+    }
+
     fn remote(&self) -> Result<&Remote, Error> {
+        self.expect_gnome("a remote desktop session")?;
         self.remote.as_ref().ok_or(NOT_READY.into())
     }
 
@@ -612,6 +712,7 @@ impl Session {
             "state",
             "run",
             "log",
+            "scripts",
         ] {
             fs::create_dir_all(self.dir.join(sub))?;
         }
@@ -620,6 +721,16 @@ impl Session {
             self.dir.join("config/glib-2.0/settings/keyfile"),
             keyfile(apps, settings),
         )?;
+        if self.desktop == Desktop::Kwin {
+            let config = self.dir.join("config");
+            fs::create_dir_all(config.join("xdg-desktop-portal"))?;
+            fs::write(
+                config.join("xdg-desktop-portal/portals.conf"),
+                kwin::PORTALS,
+            )?;
+            fs::write(config.join("kdeglobals"), kwin::SETTINGS)?;
+            fs::write(config.join("kglobalshortcutsrc"), kwin::shortcuts(apps))?;
+        }
         for app in apps {
             fs::write(
                 self.dir
@@ -634,7 +745,7 @@ impl Session {
             )?;
         }
         let services = self.dir.join("data/dbus-1/services");
-        for name in PORTAL_SERVICES {
+        for name in self.desktop.portal_services() {
             let file = format!("{name}.service");
             let installed = Path::new(SYSTEM_SERVICES).join(&file);
             if let Err(error) = fs::copy(&installed, services.join(&file)) {
@@ -655,6 +766,9 @@ impl Session {
     fn launch(&mut self, options: SessionOptions) -> Result<(), Error> {
         self.session_bus = self.start_bus("session-bus", "session.conf")?;
         self.system_bus = self.start_bus("system-bus", "system.conf")?;
+        if self.desktop == Desktop::Kwin {
+            return self.launch_kwin(&options);
+        }
         self.start_logind()?;
         self.start_process("pipewire", Command::new("pipewire"))?;
         let socket = self.dir.join("run/pipewire-0");
@@ -662,7 +776,7 @@ impl Session {
         let mut wireplumber = Command::new("wireplumber");
         wireplumber.arg("--profile=policy");
         self.start_process("wireplumber", wireplumber)?;
-        let mut shell = Command::new("gnome-shell");
+        let mut shell = Command::new(GNOME_SHELL);
         shell.args([
             "--headless",
             "--force-animations",
@@ -677,7 +791,7 @@ impl Session {
                 options.width, options.height
             ));
         }
-        self.start_process("gnome-shell", shell)?;
+        self.start_process(GNOME_SHELL, shell)?;
         let address = self.session_bus.clone();
         let bus = connect(&address)?;
         self.bus = Some(bus);
@@ -722,6 +836,31 @@ impl Session {
         })
     }
 
+    fn launch_kwin(&mut self, options: &SessionOptions) -> Result<(), Error> {
+        let mut command = Command::new(KWIN);
+        command.args([
+            "--virtual",
+            "--no-lockscreen",
+            &format!("--socket={WAYLAND_DISPLAY}"),
+            &format!("--width={}", options.width),
+            &format!("--height={}", options.height),
+            &format!("--output-count={}", options.monitors),
+        ]);
+        self.start_process(KWIN, command)?;
+        self.bus = Some(connect(&self.session_bus)?);
+        let socket = self.wayland_socket();
+        self.wait_for("KWin", |session| {
+            Ok((socket.exists() && session.has_owner(kwin::NAME)?).then_some(()))
+        })?;
+        let bus = self.bus.as_ref().ok_or(NOT_READY)?;
+        self.kwin = Some(Kwin::connect(bus, self.dir.join("scripts"))?);
+        self.press_key(KEY_LEFTSHIFT)?;
+        self.move_pointer(
+            f64::from(options.width) / 2.0,
+            f64::from(options.height) / 2.0,
+        )
+    }
+
     fn start_bus(&mut self, name: &'static str, config: &str) -> Result<String, Error> {
         let mut command = Command::new("dbus-daemon");
         command.args([
@@ -730,7 +869,11 @@ impl Session {
             "--print-address=1".into(),
             flag("--config-file=", &self.dir.join(config)),
         ]);
-        let mut child = self.run(name, command, self.env(), true)?;
+        let env = match self.desktop {
+            Desktop::Gnome => self.env(),
+            Desktop::Kwin => self.client_env(),
+        };
+        let mut child = self.run(name, command, env, true)?;
         let stdout = child.stdout.take();
         self.processes.push((name, child));
         let mut address = String::new();
@@ -854,7 +997,7 @@ impl Session {
         let dir = |sub: &str| self.dir.join(sub).into_os_string();
         let mut data_dirs = dir("data");
         data_dirs.push(":/usr/local/share:/usr/share");
-        vec![
+        let mut env = vec![
             (
                 "PATH",
                 std::env::var_os("PATH").unwrap_or_else(|| "/usr/bin:/bin".into()),
@@ -869,13 +1012,17 @@ impl Session {
             ("XDG_DATA_DIRS", data_dirs),
             ("XDG_SESSION_TYPE", "wayland".into()),
             ("XDG_SESSION_ID", SESSION_ID.into()),
-            ("XDG_CURRENT_DESKTOP", "GNOME".into()),
+            ("XDG_CURRENT_DESKTOP", self.desktop.name().into()),
             ("GSETTINGS_BACKEND", "keyfile".into()),
             ("NO_AT_BRIDGE", "1".into()),
             ("GTK_A11Y", "none".into()),
             ("DBUS_SESSION_BUS_ADDRESS", self.session_bus.clone().into()),
             ("DBUS_SYSTEM_BUS_ADDRESS", self.system_bus.clone().into()),
-        ]
+        ];
+        if self.desktop == Desktop::Kwin {
+            env.extend(kwin::ENV.map(|name| (name, "1".into())));
+        }
+        env
     }
 
     fn client_env(&self) -> Vec<(&'static str, OsString)> {
@@ -886,6 +1033,7 @@ impl Session {
 
     fn stop(&mut self) {
         self.bus = None;
+        self.kwin = None;
         for (_, child) in self.processes.iter().rev() {
             let _ = kill_process(Pid::from_child(child), Signal::TERM);
         }
@@ -1160,7 +1308,7 @@ fn start_cast(bus: &zbus::Connection, cast: &zbus::OwnedObjectPath) -> Result<u3
     signal.body().deserialize().map_err(bad_reply)
 }
 
-fn call<B>(
+pub(crate) fn call<B>(
     bus: &zbus::Connection,
     destination: &str,
     path: &str,
@@ -1228,9 +1376,9 @@ fn serve_clipboard(
     });
 }
 
-fn read_to_end(fd: OwnedFd, timeout: Duration) -> Result<String, Error> {
+pub(crate) fn read_to_end(fd: OwnedFd, timeout: Duration) -> Result<Vec<u8>, Error> {
     let failed = |error: std::io::Error| {
-        tracing::info!(%error, "the clipboard cannot be read");
+        tracing::info!(%error, "a pipe of the desktop cannot be read");
         BAD_REPLY
     };
     let flags = rustix::fs::fcntl_getfl(&fd).map_err(|e| failed(e.into()))?;
@@ -1248,10 +1396,7 @@ fn read_to_end(fd: OwnedFd, timeout: Duration) -> Result<String, Error> {
             Err(error) => return Err(failed(error).into()),
         }
     }
-    String::from_utf8(bytes).map_err(|error| {
-        tracing::info!(%error, "the clipboard holds no UTF-8 text");
-        BAD_REPLY.into()
-    })
+    Ok(bytes)
 }
 
 pub(crate) fn bus_failed(error: zbus::Error) -> Error {
@@ -1259,7 +1404,7 @@ pub(crate) fn bus_failed(error: zbus::Error) -> Error {
     BUS_FAILED.into()
 }
 
-fn block_on_timeout<F: Future>(future: F, timeout: Duration) -> Option<F::Output> {
+pub(crate) fn block_on_timeout<F: Future>(future: F, timeout: Duration) -> Option<F::Output> {
     let fired = Arc::new(AtomicBool::new(false));
     let (done, wait) = mpsc::channel::<()>();
     let mut wait = Some(wait);

@@ -5,6 +5,7 @@ module errors {
         error EXITED display="a session process exited"
         error NOT_READY display="the session did not get ready in time"
         error STOP_FAILED display="a session process cannot be stopped"
+        error UNSUPPORTED display="the desktop of the session does not offer this"
     }
     category Client {
         error NO_COMPOSITOR display="the client cannot connect to the compositor"
@@ -23,7 +24,7 @@ module errors {
     }
     category Bus {
         error BUS_FAILED display="a D-Bus call failed"
-        error EVAL_FAILED display="GNOME Shell cannot evaluate the script"
+        error EVAL_FAILED display="the desktop cannot evaluate the script"
         error BAD_REPLY display="a reply cannot be read"
     }
 }
