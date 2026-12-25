@@ -1153,6 +1153,19 @@ the band at full alpha, without a fade, once the new toplevel has its
 size, which `rappel-linux` reports for every new toplevel as
 `Event::Configure`.
 
+Where the compositor offers wlr-layer-shell, as KDE Plasma does and GNOME
+does not, a layer surface takes the place of the toplevel that holds the
+band (vision 8.6). It is a surface that the compositor puts on one of four
+layers, above or below the windows, and not among them
+([wlr-layer-shell](https://wayland.app/protocols/wlr-layer-shell-unstable-v1)).
+rappel takes the top layer, so the band stays above the windows, except a
+fullscreen one that has the focus, and Plasma lists it neither in its task
+manager nor in alt-tab. rappel anchors
+the surface to all four edges of the monitor, and the compositor gives it
+the area that the panels leave free. All the rest is as above: one
+transparent pixel, an empty input region, the keyboard focus, and the band
+as a subsurface (`map` in `crates/rappel-linux/src/wayland.rs`).
+
 `rappel run --window` opens a window of one surface instead: wgpu draws
 straight into the toplevel, which takes the clicks too, and GNOME Shell
 places it as it places any window (vision 8.7). It opens 80 by 24 cells

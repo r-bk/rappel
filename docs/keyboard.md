@@ -862,7 +862,7 @@ part 6).
   release. The pointer takes its modifiers from the keyboard, so a click
   on the band after Alt+Tab carries no Alt. Text input leaves with the
   focus, and a preedit that shows ends (part 8).
-- **The binary learns about the focus from the window**, not from
+- **On GNOME the binary learns about the focus from the window**, not from
   `wl_keyboard`: GNOME Shell marks the window activated in its configure
   events, and `rappel-linux` passes the change on as `Event::Focus`
   (`configure` in `crates/rappel-linux/src/wayland.rs`). The binary uses
@@ -870,6 +870,10 @@ part 6).
   (`Toggle::request` in `crates/rappel/src/toggle.rs`), and to hide the
   band when the focus leaves, if `hide-on-focus-loss` is on (`run` in
   `crates/rappel/src/main.rs`).
+- **On KDE Plasma it learns about the focus from `wl_keyboard`**, whose
+  `enter` and `leave` name the surface that gets and loses the keys. The
+  band is in a layer surface there, which no compositor marks as activated
+  (`focus_layer` in `crates/rappel-linux/src/wayland.rs`).
 - **The binary tells `rappel-vt` about the focus** (`Io::set_focus`),
   which reports it to a program that set mode 1004
   (`docs/sequences.md`, modes), and draws the cursor as a hollow box while
