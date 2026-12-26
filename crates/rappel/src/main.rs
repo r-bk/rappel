@@ -428,7 +428,7 @@ fn run(
         Some(desktop) => desktop,
         None => {
             tracing::info!(
-                "the desktop's settings did not come within half a second, so rappel starts with GNOME's defaults"
+                "the desktop's settings did not come within half a second, so rappel starts with the defaults"
             );
             Desktop::default()
         }
