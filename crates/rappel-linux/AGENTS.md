@@ -185,6 +185,10 @@ The root `AGENTS.md` applies; these invariants add to it.
   `info`, since many portals lack some; one whose value cannot be read takes
   it with a warning. The binary gets every setting as an `Event::Desktop`:
   once after the first `ReadAll`, and again after each change of a value.
+  The namespace `org.kde.VirtualKeyboard`, which only KDE's portal has, says
+  that the desktop is Plasma (`Desktop::plasma`), and its `available` then
+  decides `Desktop::input_methods` in place of GNOME's input sources, which
+  Plasma leaves empty.
   A thread that fails before its first reading sends GNOME's defaults
   instead, so that nothing waits for a reading that cannot come.
   `follow_desktop` does not wait for it. `first_desktop` runs the event

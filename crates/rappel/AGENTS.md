@@ -266,9 +266,10 @@ The binary (vision 6.1): it wires the library crates together. The root
   the main loop tells the platform what has the keys, with the cell of the
   cursor, or the popup of the field, as the caret for the window of
   candidates. Nothing takes text while `input-method` says no: `"auto"`, the
-  default, follows `Desktop::input_methods`, the input sources of the
-  desktop, and `#true` and `#false` decide whatever they are, so that keys
-  skip the round trip through the input method where none is used.
+  default, follows `Desktop::input_methods`, the input sources of GNOME or
+  the input method of Plasma, and `#true` and `#false` decide whatever they
+  are, so that keys skip the round trip through the input method where none
+  is used.
 - Each tab has one pane or more (`Pane` in `pane.rs`), laid out by a
   binary tree of splits (`Layout` in `layout.rs`). Each pane has its own
   shell, IO thread, terminal, view, snapshot, grid and hold of
