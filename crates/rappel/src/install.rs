@@ -556,22 +556,29 @@ fn unsupported(system: &System) -> Vec<String> {
 }
 
 fn lacking(system: &System) -> Option<CommandError<'static>> {
-    let (libraries, packages): (Vec<&str>, Vec<&str>) = [
-        (system.wayland, "libwayland-client", "libwayland-client0"),
-        (system.fonts, "fontconfig", "libfontconfig1"),
+    let (libraries, apt, dnf): (Vec<&str>, Vec<&str>, Vec<&str>) = [
+        (
+            system.wayland,
+            "libwayland-client",
+            "libwayland-client0",
+            "libwayland-client",
+        ),
+        (system.fonts, "fontconfig", "libfontconfig1", "fontconfig"),
         (
             system.gpu,
             "a Vulkan driver",
             "mesa-vulkan-drivers libvulkan1",
+            "mesa-vulkan-drivers vulkan-loader",
         ),
     ]
     .into_iter()
     .filter(|(found, ..)| !found)
-    .map(|(_, library, packages)| (library, packages))
-    .unzip();
+    .map(|(_, library, apt, dnf)| (library, apt, dnf))
+    .collect();
     (!libraries.is_empty()).then(|| CommandError::InstallLacking {
         libraries: libraries.join(" and "),
-        packages: packages.join(" "),
+        apt: apt.join(" "),
+        dnf: dnf.join(" "),
     })
 }
 
@@ -1104,7 +1111,7 @@ mod tests {
     }
 
     // Exercises the message that names the packages of the libraries that
-    // the system lacks.
+    // the system lacks, on Ubuntu and on Fedora.
     // Simulates a system with every library, one without a Vulkan driver,
     // and one without any of them.
     #[test]
@@ -1119,10 +1126,13 @@ mod tests {
         };
         assert_eq!(
             text(&driver).unwrap(),
-            "rappel needs a Vulkan driver; on Ubuntu, run \
-             `sudo apt install mesa-vulkan-drivers libvulkan1`, then install again"
+            "rappel needs a Vulkan driver; run \
+             `sudo apt install mesa-vulkan-drivers libvulkan1` on Ubuntu or \
+             `sudo dnf install mesa-vulkan-drivers vulkan-loader` on Fedora, \
+             then install again"
         );
-        // One command installs the packages of all of them.
+        // One command of each distribution installs the packages of all of
+        // them.
         let bare = System {
             wayland: false,
             fonts: false,
@@ -1131,9 +1141,11 @@ mod tests {
         };
         assert_eq!(
             text(&bare).unwrap(),
-            "rappel needs libwayland-client and fontconfig and a Vulkan driver; on Ubuntu, run \
-             `sudo apt install libwayland-client0 libfontconfig1 mesa-vulkan-drivers libvulkan1`, \
-             then install again"
+            "rappel needs libwayland-client and fontconfig and a Vulkan driver; run \
+             `sudo apt install libwayland-client0 libfontconfig1 mesa-vulkan-drivers libvulkan1` \
+             on Ubuntu or \
+             `sudo dnf install libwayland-client fontconfig mesa-vulkan-drivers vulkan-loader` \
+             on Fedora, then install again"
         );
     }
 

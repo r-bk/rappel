@@ -48,6 +48,14 @@ carries a script that fetches it.
 - The image of the Kubuntu 26.04.1 desktop carries the same libraries,
   `mesa-vulkan-drivers`, `curl` and `wget`
   ([manifest](https://cdimage.ubuntu.com/kubuntu/releases/26.04/release/kubuntu-26.04.1-desktop-amd64.manifest)).
+- On Fedora the packages are `libwayland-client`, `fontconfig`,
+  `vulkan-loader` and `mesa-vulkan-drivers`, which `vulkan-loader`
+  recommends
+  ([vulkan-loader.spec](https://src.fedoraproject.org/rpms/vulkan-loader/blob/f45/f/vulkan-loader.spec#_29),
+  [libwayland-client](https://packages.fedoraproject.org/pkgs/wayland/libwayland-client/),
+  [fontconfig](https://packages.fedoraproject.org/pkgs/fontconfig/fontconfig/),
+  [vulkan-loader](https://packages.fedoraproject.org/pkgs/vulkan-loader/vulkan-loader/),
+  [mesa-vulkan-drivers](https://packages.fedoraproject.org/pkgs/mesa/mesa-vulkan-drivers/)).
 - `gnome-shell --version` prints `GNOME Shell <version>`
   ([main.c](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/50.0/src/main.c#L501-L508)),
   and `kwin_wayland --version` prints `kwin <version>`
@@ -87,7 +95,8 @@ carries a script that fetches it.
      Plasma only the version of that desktop counts, and elsewhere one
      of the two is enough. When the system lacks only some of the last
      three, it names the `sudo apt install` command that adds them on
-     Ubuntu, and does not run it.
+     Ubuntu and the `sudo dnf install` command that adds them on Fedora,
+     and runs neither.
    - Unless given `--unattended`, it then checks that it runs in a
      terminal of the GNOME or Plasma session on Wayland that it installs
      for:
@@ -254,7 +263,7 @@ in a commit of its own.
 | Check the system before writing anything                                | Chosen by the maintainer. rappel supports GNOME 50 and Plasma 6.6 and newer (vision 4), and elsewhere the installed unit would fail at every login. `gnome-shell --version` and `kwin_wayland --version` answer outside a session too, as over ssh, and `XDG_CURRENT_DESKTOP` names the desktop of the session on a system that has more than one                                                                                                                |
 | Check for a Vulkan adapter and the libraries that rappel opens          | Running the binary proves only glibc and `libxkbcommon`, which it links. Without a Vulkan driver and its loader, `libwayland-client` or fontconfig, rappel would fail at its first start and the hotkey would do nothing. The search for an adapter takes about 2 s                                                                                                                                                                                              |
 | Ask wayland-sys whether `libwayland-client` loads                       | It has the one safe check of the library, and the tree holds it already through wayland-backend                                                                                                                                                                                                                                                                                                                                                                  |
-| Name the command of apt, and do not run it                              | Chosen by the maintainer. apt needs root, which this install avoids. On Ubuntu 26.04 GNOME Shell brings every library but the Vulkan driver, which `libvulkan1` only recommends (Sources). `mesa-vulkan-drivers` holds a software driver too, so an install of it unasked could hide that the driver of the GPU is missing                                                                                                                                       |
+| Name the commands of apt and dnf, and do not run them                   | Chosen by the maintainer. Both need root, which this install avoids. On Ubuntu 26.04 GNOME Shell brings every library but the Vulkan driver, which `libvulkan1` only recommends, as `vulkan-loader` does on Fedora (Sources). `mesa-vulkan-drivers` holds a software driver too, so an install of it unasked could hide that the driver of the GPU is missing. With both commands named, rappel need not find out which distribution it runs on                  |
 | Start the unit when it is not active                                    | The portal binds the hotkey only while rappel runs, so without the start the hotkey would wait for the next login                                                                                                                                                                                                                                                                                                                                                |
 | Fail when the user manager fails, warn when only the start fails        | Without the enabled unit rappel never starts with the session. The unit asserts `WAYLAND_DISPLAY`, so over ssh or a tty, with `--unattended`, only the start fails, and the next graphical login starts rappel                                                                                                                                                                                                                                                   |
 | Reload the user manager before the first file too                       | `--unattended` serves scripts, and one that runs from cron or `su -` may have no user manager. The reload fails there, so nothing is written                                                                                                                                                                                                                                                                                                                     |
