@@ -1065,12 +1065,13 @@ mod tests {
     // Exercises the replies of the terminal.
     // Simulates a program that queries the device attributes: the reply
     // reaches the PTY, whose line discipline echoes it into the terminal
-    // while the shell waits for its next command.
+    // while the shell waits for a line.
     #[test]
     fn writes_the_replies_of_the_terminal_to_the_shell() {
         let mut running = Running::start();
-        // Print the query of the primary device attributes.
-        running.type_text("printf '\\033[c'\r");
+        // Print the query of the primary device attributes, then wait in
+        // `read`, since a prompt could land in the middle of the echo.
+        running.type_text("printf '\\033[c'; read x\r");
         // The reply comes back as input, echoed with its escape as ^[.
         running.wait_for("the echoed reply", |_, snapshot| {
             lines(snapshot)
@@ -1088,8 +1089,10 @@ mod tests {
     #[test]
     fn decodes_images_and_writes_their_replies_in_order() {
         let mut running = Running::start();
-        // Print the image and the query of the primary device attributes.
-        running.type_text("printf '\\033_Ga=t,i=1,f=24,s=1,v=1;AAAA\\033\\\\\\033[c'\r");
+        // Print the image and the query of the primary device attributes,
+        // then wait in `read`, since a prompt could land in the middle of
+        // the echo.
+        running.type_text("printf '\\033_Ga=t,i=1,f=24,s=1,v=1;AAAA\\033\\\\\\033[c'; read x\r");
         // Both replies come back as input, the image's first.
         running.wait_for("the echoed replies", |_, snapshot| {
             lines(snapshot)
@@ -1105,9 +1108,10 @@ mod tests {
     #[test]
     fn reports_new_colors_to_the_shell() {
         let mut running = Running::start();
-        // Turn on mode 2031 and wait for the next prompt.
+        // Turn on mode 2031, then wait in `read`, since a prompt could land
+        // in the middle of the echo.
         running.wait_for_prompt();
-        running.type_text("printf '\\033[?2031h'; echo set\r");
+        running.type_text("printf '\\033[?2031h'; echo set; read x\r");
         running.wait_for("the mode to be set", |_, snapshot| {
             lines(snapshot).iter().any(|line| line == "set")
         });
