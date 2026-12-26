@@ -545,10 +545,9 @@ COSMIC and niri (21 Later).
   the cursor keep their defaults. Kubuntu installs both.
 - A change of the antialiasing, the subpixel order or the hinting on Plasma
   needs `rappel restart`.
-- Of the other layer-shell compositors only labwc 0.9.3 was tried, by
-  hand on Ubuntu Budgie 26.04. One without
-  wlr-foreign-toplevel-management may show the band behind a fullscreen
-  window.
+- Of the other layer-shell compositors only labwc was tried
+  (`docs/plans/budgie.md`). One without wlr-foreign-toplevel-management may
+  show the band behind a fullscreen window.
 - labwc takes the focus from the band when a window behind it closes. A
   hotkey that brings no activation token, as that of Budgie, gives it back.
 - On Sway, by its code, `rappel toggle` cannot give the focus back to a
