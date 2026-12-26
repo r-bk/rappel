@@ -1264,7 +1264,8 @@ how much contrast and gamma correction changes the text, and keeps it off.
   (`docs/plans/shell-integration.md`). `shell-integration #false` turns it
   off, and `rappel shell-integration bash` and
   `rappel shell-integration zsh` print the script for a startup file to
-  source.
+  load. In zsh that takes `eval "$(command)"`, since zsh now and then does
+  not draw its first prompt after a `source <(command)`.
 - `XDG_ACTIVATION_TOKEN` and `DESKTOP_STARTUP_ID` are removed from the
   children's environment.
 - The children get `TERM_PROGRAM=rappel`, so that a script of shell
