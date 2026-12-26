@@ -139,8 +139,8 @@ impl Default for Desktop {
             accent: None,
             high_contrast: false,
             reduced_motion: false,
-            font: "Adwaita Sans 11".to_owned(),
-            monospace_font: "Adwaita Mono 11".to_owned(),
+            font: "Ubuntu Sans, Adwaita Sans 11".to_owned(),
+            monospace_font: "Ubuntu Sans Mono, Adwaita Mono, Monospace 11".to_owned(),
             text_scaling: 1.0,
             antialiasing: Antialiasing::Grayscale,
             subpixel_order: SubpixelOrder::Rgb,
@@ -169,7 +169,7 @@ impl Desktop {
                 tracing::info!(
                     namespace,
                     "the desktop portal serves no settings in this namespace, so they keep \
-                     GNOME's defaults"
+                     the defaults"
                 );
                 continue;
             };
@@ -181,7 +181,7 @@ impl Desktop {
                     None => tracing::info!(
                         namespace,
                         key,
-                        "the desktop portal lacks a setting, so it keeps GNOME's default"
+                        "the desktop portal lacks a setting, so it keeps the default"
                     ),
                 }
             }
@@ -390,7 +390,7 @@ pub(crate) fn spawn(changes: Sender<Desktop>, shells: Option<Arc<Queue>>) {
     if let Err(error) = spawned {
         tracing::warn!(
             %error,
-            "cannot start the D-Bus thread, so the desktop's settings keep GNOME's defaults, \
+            "cannot start the D-Bus thread, so the desktop's settings keep the defaults, \
              and the shells of the tabs stay in rappel's cgroup"
         );
         let (changes, shells) = fallback;
@@ -519,7 +519,7 @@ fn assign<T: PartialEq>(
     let value = value.unwrap_or_else(|| {
         tracing::warn!(
             key,
-            "a desktop setting has a value that rappel cannot read, so it takes GNOME's default"
+            "a desktop setting has a value that rappel cannot read, so it takes the default"
         );
         default(Desktop::default())
     });
@@ -776,7 +776,10 @@ mod tests {
             .unwrap()
             .remove("monospace-font-name");
         let desktop = Desktop::read(&all);
-        assert_eq!(desktop.monospace_font, "Adwaita Mono 11");
+        assert_eq!(
+            desktop.monospace_font,
+            "Ubuntu Sans Mono, Adwaita Mono, Monospace 11"
+        );
         assert_eq!(desktop.font, "Ubuntu Sans 11");
         // A value of the wrong type, an unknown name or a number out of
         // range takes the default.
@@ -786,7 +789,7 @@ mod tests {
         interface.insert("cursor-blink-time".to_owned(), variant(0i32));
         interface.insert("text-scaling-factor".to_owned(), variant(f64::NAN));
         let desktop = Desktop::read(&all);
-        assert_eq!(desktop.font, "Adwaita Sans 11");
+        assert_eq!(desktop.font, "Ubuntu Sans, Adwaita Sans 11");
         assert_eq!(desktop.hinting, Hinting::Slight);
         assert_eq!(desktop.cursor_blink_time, Duration::from_millis(1200));
         assert_eq!(desktop.text_scaling, 1.0);

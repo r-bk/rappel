@@ -253,9 +253,11 @@ fn shows_the_title_in_its_tab_and_the_window_buttons() {
 }
 
 // Exercises moving the window by its header bar on GNOME Shell.
-// Simulates a drag on the bar right of the tabs 100 px to the right and
-// 80 px down, in steps of 10 px to the side and 8 px down, which passes
-// GTK's threshold of 8 px with the first step.
+// Simulates a drag on the bar right of the tabs 60 px to the right and
+// 48 px down, in steps of 10 px to the side and 8 px down, which passes
+// GTK's threshold of 8 px with the first step. The drag ends inside the
+// monitor, since GNOME Shell holds a window at the edge of the monitor
+// until the drag passes that edge by 32 px.
 #[test]
 #[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
 fn moves_the_window_by_its_header_bar() {
@@ -267,7 +269,7 @@ fn moves_the_window_by_its_header_bar() {
     let (x, y) = empty_bar(&before);
     session.move_pointer(x, y).unwrap();
     session.hold_button(BTN_LEFT).unwrap();
-    for step in 1..=10 {
+    for step in 1..=6 {
         let step = f64::from(step);
         session
             .move_pointer(x + step * 10.0, y + step * 8.0)
@@ -276,7 +278,7 @@ fn moves_the_window_by_its_header_bar() {
     session.release_button(BTN_LEFT).unwrap();
     // GNOME Shell moves the window from where the press was, so the window
     // follows the whole drag.
-    let moved = (before.x + 100, before.y + 80);
+    let moved = (before.x + 60, before.y + 48);
     let after = session
         .wait_for("the window to move", |session| {
             assert!(!rappel.has_exited(), "rappel exited");

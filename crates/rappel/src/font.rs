@@ -86,7 +86,7 @@ pub fn set_up_or(
                 family = wanted.family,
                 points = wanted.points,
                 fallback = fallback.family,
-                "rappel cannot draw a font of the desktop, so it takes GNOME's default font in its place"
+                "rappel cannot draw a font of the desktop, so it takes the default font in its place"
             );
             Ok((set_up(fallback, raster, 1.0)?, Some(wanted)))
         }
@@ -206,17 +206,19 @@ mod tests {
         }
     }
 
-    // Exercises the font of the terminal at GNOME's and Ubuntu's defaults.
+    // Exercises the font of the terminal at rappel's and Ubuntu's defaults.
     // Simulates the two monospace fonts with the other settings at GNOME's
     // defaults, as GTK 3 turns them into cairo's options.
     #[test]
     fn takes_the_desktops_monospace_font() {
-        // GNOME's default: Adwaita Mono 11, grayscale, slight hinting.
+        // The default: the first of the fonts of Ubuntu and GNOME and the
+        // machine's monospace font that is there, at 11 points, grayscale,
+        // slight hinting.
         let spec = terminal(&Desktop::default(), &FontSetting::default(), true);
         assert_eq!(
             spec,
             FontSpec {
-                family: "Adwaita Mono".to_owned(),
+                family: "Ubuntu Sans Mono,Adwaita Mono,Monospace".to_owned(),
                 points: 11.0,
                 dpi: 96.0,
                 regular: Weight::REGULAR,
@@ -320,7 +322,7 @@ mod tests {
     }
 
     // Exercises the interface font of the strip and the About window.
-    // Simulates GNOME's Adwaita Sans 11 at a larger text size, with
+    // Simulates the default font at a larger text size, with
     // subpixel text and full hinting on the desktop, a GPU that cannot
     // blend subpixel text, a light interface font, and a name without a
     // family.
@@ -339,7 +341,7 @@ mod tests {
         assert_eq!(
             spec,
             FontSpec {
-                family: "Adwaita Sans".to_owned(),
+                family: "Ubuntu Sans,Adwaita Sans".to_owned(),
                 points: 11.0,
                 dpi: 120.0,
                 regular: Weight::REGULAR,
@@ -457,6 +459,28 @@ mod tests {
         );
     }
 
+    // Exercises the terminal font while the desktop names none.
+    // Simulates a machine with neither Ubuntu's nor GNOME's font, by fonts
+    // that no machine has in their place.
+    #[test]
+    fn draws_a_monospace_font_without_those_of_ubuntu_and_gnome() {
+        let raster = RasterKind::default();
+        let mut spec = terminal(&Desktop::default(), &FontSetting::default(), false);
+        spec.family = spec
+            .family
+            .replace("Ubuntu Sans Mono", "No Such Font")
+            .replace("Adwaita Mono", "No Such Font Either");
+        assert_eq!(spec.family, "No Such Font,No Such Font Either,Monospace");
+        let mut fonts = set_up(&spec, raster, 1.0).unwrap();
+        // The cells are those of the machine's monospace font.
+        let monospace = FontSpec {
+            family: MONOSPACE.to_owned(),
+            ..spec
+        };
+        let mut expected = set_up(&monospace, raster, 1.0).unwrap();
+        assert_eq!(fonts.cell(1.0).unwrap(), expected.cell(1.0).unwrap());
+    }
+
     // Exercises the set-up of fonts before rappel takes them.
     // Simulates a font that rappel can draw and one too large to draw, and
     // the desktop that a font that cannot be drawn falls back to.
@@ -467,7 +491,7 @@ mod tests {
         assert!(set_up(&FontSpec::new("monospace", 13.0), raster, 1.0).is_ok());
         // Glyphs far larger than the rasterizer draws cannot.
         assert!(set_up(&FontSpec::new("monospace", 100_000.0), raster, 1.0).is_err());
-        // The fallback keeps the desktop's settings with GNOME's fonts.
+        // The fallback keeps the desktop's settings with the default fonts.
         let ubuntu = Desktop {
             font: "Ubuntu Sans 11".to_owned(),
             text_scaling: 1.5,
