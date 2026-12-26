@@ -358,6 +358,17 @@ Seven steps, each a pull request of its own unless it says otherwise.
    - `monitor = auto` names no output, and KWin takes its active one
      ([layershellv1integration.cpp][kwin-auto]). A named monitor gives
      its `wl_output`.
+   - Other compositors show a fullscreen window above the top layer, where
+     the band would open behind it: labwc ([desktop.c][labwc-top]), Sway
+     ([root.c][sway-layers]) and niri ([niri.rs][niri-top]). Where the
+     compositor offers wlr-foreign-toplevel-management, the parent is on
+     the overlay layer while a window is fullscreen, until the band loses
+     the focus. KWin does not offer it ([CMakeLists.txt][kwin-protocols])
+     and needs no such change.
+   - A request to show a band that a fullscreen window covers makes a new
+     parent, also when it brings an activation token, since labwc and Sway
+     activate only xdg surfaces ([xdg.c][labwc-activation],
+     [xdg_activation_v1.c][sway-activation]).
    - Keyboard interactivity is `on_demand`. Each show makes a new parent,
      as ADR 0002 does with the toplevel, and KWin focuses it when it maps
      (Focus above).
@@ -425,6 +436,11 @@ COSMIC and niri (21 Later).
 [kwin-skip]: https://invent.kde.org/plasma/kwin/-/blob/v6.6.4/src/layershellv1window.cpp#L49-L51
 [kwin-preferred]: https://invent.kde.org/plasma/kwin/-/blob/v6.6.7/src/xdgshellwindow.cpp#L1550-L1592
 [kwin-faked]: https://invent.kde.org/plasma/kwin/-/blob/v6.6.7/src/wayland/xdgdecoration_v1.cpp#L126-L139
+[labwc-top]: https://github.com/labwc/labwc/blob/0.9.3/src/desktop.c#L210-L243
+[labwc-activation]: https://github.com/labwc/labwc/blob/0.9.3/src/xdg.c#L940-L983
+[sway-layers]: https://github.com/swaywm/sway/blob/1.11/sway/tree/root.c#L43-L53
+[niri-top]: https://github.com/YaLTeR/niri/blob/v25.11/src/niri.rs#L4457-L4469
+[kwin-protocols]: https://invent.kde.org/plasma/kwin/-/blob/v6.6.4/src/wayland/CMakeLists.txt
 [kwin-auto]: https://invent.kde.org/plasma/kwin/-/blob/v6.6.4/src/layershellv1integration.cpp#L42
 
 ## Decisions and their reasons
@@ -474,6 +490,9 @@ COSMIC and niri (21 Later).
     shows, such as the browser of a link, comes up below it, where the
     toplevel let it come up in front. With `hide-on-focus-loss` on, the
     band hides for it.
+  - While the band is on the overlay layer, it also covers what others
+    put on the top layer, such as the notifications of Budgie. A
+    fullscreen window counts on any monitor and any workspace.
   - Opening the About window hides the band.
   - The band hides when its monitor goes, where a toplevel moves to
     another one. The next show takes another monitor.
@@ -526,10 +545,15 @@ COSMIC and niri (21 Later).
   the cursor keep their defaults. Kubuntu installs both.
 - A change of the antialiasing, the subpixel order or the hinting on Plasma
   needs `rappel restart`.
-- The other layer-shell compositors are not tested. On Sway, by its code,
-  `rappel toggle` cannot give the focus back to a band that lost it, since
-  Sway activates only xdg surfaces
-  ([xdg_activation_v1.c][sway-activation]).
+- Of the other layer-shell compositors only labwc 0.9.3 was tried, by
+  hand on Ubuntu Budgie 26.04. One without
+  wlr-foreign-toplevel-management may show the band behind a fullscreen
+  window.
+- labwc takes the focus from the band when a window behind it closes. A
+  hotkey that brings no activation token, as that of Budgie, gives it back.
+- On Sway, by its code, `rappel toggle` cannot give the focus back to a
+  band that lost it, unless a fullscreen window covers the band, since Sway
+  activates only xdg surfaces ([xdg_activation_v1.c][sway-activation]).
 - A band that the user shows before answering the dialog that confirms the
   hotkey covers the dialog. The service starts rappel hidden, so on a
   first start the dialog shows alone.

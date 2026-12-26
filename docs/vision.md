@@ -851,6 +851,11 @@ Hyprland also implement GlobalShortcuts. M12 does it for KDE
   focus, and out of the task manager and alt-tab. A window that opens while
   the band shows, such as the browser of a link, comes up below it, unless
   `hide-on-focus-loss` hides the band.
+- labwc, Sway and niri show a fullscreen window above the top layer
+  (`docs/plans/kde.md`), where the band would open behind it. So where the
+  compositor offers wlr-foreign-toplevel-management, which KWin does not,
+  the band moves to the overlay layer while a window is fullscreen, and
+  back when it loses the focus.
 - The About window (8.7) would come up below the band too, so opening it
   hides the band.
 - The compositor closes the surface when its monitor goes, and the band

@@ -22,6 +22,14 @@ The root `AGENTS.md` applies; these invariants add to it.
   - It is on the top layer and anchored to all four edges, and its
     configure gives the area that the panels leave free. Its namespace is
     the app id, and it has no title.
+  - Where the compositor also offers wlr-foreign-toplevel-management, it
+    is on the overlay layer while some window is fullscreen and not
+    minimized, until it loses the focus. Each new one binds the manager
+    anew and stops it when it goes, so a hidden band hears of no windows.
+    `src/cover.rs` picks the layer.
+  - labwc and Sway activate no layer surface, so a token cannot bring back
+    a band that lost the focus to a fullscreen window. `is_covered` tells
+    the binary of such a band, for which it takes a new toplevel instead.
   - It takes its monitor when it is made, or none, and then the
     compositor picks one.
   - It has no `activated` state, so `Event::Focus` follows the enter and

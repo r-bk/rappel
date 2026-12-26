@@ -32,6 +32,10 @@ use smithay_client_toolkit::{
             timer::{TimeoutAction, Timer},
         },
         calloop_wayland_source::WaylandSource,
+        protocols_wlr::foreign_toplevel::v1::client::{
+            zwlr_foreign_toplevel_handle_v1::{self, ZwlrForeignToplevelHandleV1},
+            zwlr_foreign_toplevel_manager_v1::{self, ZwlrForeignToplevelManagerV1},
+        },
     },
     registry::{ProvidesRegistryState, RegistryState},
     registry_handlers,
@@ -56,7 +60,7 @@ use smithay_client_toolkit::{
     },
 };
 use wayland_client::{
-    Connection, Proxy, QueueHandle, WEnum,
+    Connection, Proxy, QueueHandle, WEnum, event_created_child,
     globals::registry_queue_init,
     protocol::{
         wl_buffer::WlBuffer,
@@ -111,6 +115,7 @@ use wayland_protocols::{
 use crate::{
     Error,
     clipboard::{self, OFFERED, Selection},
+    cover::Cover,
     desktop::{self, Desktop},
     errors::kind::*,
     icon::{self, Icon, Order},
@@ -128,6 +133,7 @@ use crate::{
 
 const FALLBACK_SIZE: (u32, u32) = (800, 600);
 const LAYER_SHELL: (&str, u32) = ("zwlr_layer_shell_v1", 4);
+const FOREIGN_TOPLEVEL: (&str, u32) = ("zwlr_foreign_toplevel_manager_v1", 2);
 const TITLE_BYTES: usize = 1024;
 const TOKEN_BYTES: usize = 1024;
 const SETTLE: Duration = Duration::from_millis(200);
@@ -411,6 +417,22 @@ struct Root {
     placed: bool,
     target: Option<WlOutput>,
     position: Option<(i32, i32)>,
+    toplevels: Option<Toplevels>,
+}
+
+struct Toplevels {
+    manager: ZwlrForeignToplevelManagerV1,
+    cover: Cover<ZwlrForeignToplevelHandleV1>,
+    layer: Layer,
+}
+
+impl Drop for Toplevels {
+    fn drop(&mut self) {
+        for handle in self.cover.windows() {
+            handle.destroy();
+        }
+        self.manager.stop();
+    }
 }
 
 impl Role {
@@ -710,6 +732,14 @@ impl Platform {
             .is_some_and(|root| matches!(root.role, Role::Layer(_)))
     }
 
+    pub fn is_covered(&self) -> bool {
+        self.state
+            .root
+            .as_ref()
+            .and_then(|root| root.toplevels.as_ref())
+            .is_some_and(|toplevels| toplevels.cover.hides_band())
+    }
+
     pub fn start_move(&self) {
         if let Some((window, seat, serial)) = self.state.grab() {
             window.move_(seat, serial);
@@ -934,13 +964,20 @@ impl Platform {
             .bind(&qh, 1..=1, Ignore)
             .map_err(|e| missing("wl_subcompositor", &e))?;
         let xdg_shell = XdgShell::bind(&globals, &qh).map_err(|e| missing("xdg_wm_base", &e))?;
-        let layers = globals.contents().with_list(|list| {
-            list.iter()
-                .any(|global| global.interface == LAYER_SHELL.0 && global.version >= LAYER_SHELL.1)
-        });
-        let layer_shell = (layers && !options.window)
+        let offers = |(interface, version): (&str, u32)| {
+            globals.contents().with_list(|list| {
+                list.iter()
+                    .any(|global| global.interface == interface && global.version >= version)
+            })
+        };
+        let layer_shell = (offers(LAYER_SHELL) && !options.window)
             .then(|| LayerShell::bind(&globals, &qh).ok())
             .flatten();
+        if layer_shell.is_some() && !offers(FOREIGN_TOPLEVEL) {
+            tracing::info!(
+                "the compositor lacks wlr-foreign-toplevel-management, so the band stays on the top layer"
+            );
+        }
         let shm = Shm::bind(&globals, &qh).map_err(|e| missing("wl_shm", &e))?;
         let viewporter: WpViewporter = globals
             .bind(&qh, 1..=1, Ignore)
@@ -1119,6 +1156,15 @@ impl State {
             .as_ref()
             .map(|manager| manager.get_fractional_scale(&surface, qh, Scale));
         let target = self.band.as_ref().and_then(|_| self.target());
+        let toplevels = self.layer_shell.as_ref().and_then(|_| {
+            let versions = FOREIGN_TOPLEVEL.1..=3;
+            let manager = self.registry.bind_one(qh, versions, ToplevelEvents).ok()?;
+            Some(Toplevels {
+                manager,
+                cover: Cover::new(),
+                layer: Layer::Top,
+            })
+        });
         let role = match &self.layer_shell {
             Some(shell) => {
                 let namespace = Some(self.app_id.clone());
@@ -1163,6 +1209,7 @@ impl State {
             placed: false,
             target,
             position: None,
+            toplevels,
         });
     }
 
@@ -1346,6 +1393,22 @@ impl State {
         {
             root.role.surface().commit();
         }
+    }
+
+    fn update_layer(&mut self) {
+        let Some(root) = &mut self.root else {
+            return;
+        };
+        let (Role::Layer(surface), Some(toplevels)) = (&root.role, &mut root.toplevels) else {
+            return;
+        };
+        let layer = toplevels.cover.layer();
+        if layer == toplevels.layer {
+            return;
+        }
+        toplevels.layer = layer;
+        surface.set_layer(layer);
+        self.commit_root();
     }
 
     fn place_band(&mut self, x: i32, y: i32) {
@@ -1711,13 +1774,22 @@ impl SeatHandler for State {
 
 impl State {
     fn focus_layer(&mut self, surface: &WlSurface, focused: bool) {
-        let layer = self
+        let Some(root) = self
             .root
-            .as_ref()
-            .is_some_and(|root| root.role.is_layer(surface));
-        if layer {
-            self.set_focused(focused);
+            .as_mut()
+            .filter(|root| root.role.is_layer(surface))
+        else {
+            return;
+        };
+        if let Some(toplevels) = &mut root.toplevels {
+            toplevels.cover.set_focused(focused);
         }
+        self.update_layer();
+        self.set_focused(focused);
+    }
+
+    fn toplevels(&mut self) -> Option<&mut Toplevels> {
+        self.root.as_mut()?.toplevels.as_mut()
     }
 
     fn set_focused(&mut self, focused: bool) {
@@ -2309,6 +2381,60 @@ impl Dispatch2<WlKeyboard, State> for KeyboardEvents {
         if let Some(event) = event {
             state.events.push(state.key(event));
         }
+    }
+}
+
+struct ToplevelEvents;
+
+impl Dispatch2<ZwlrForeignToplevelManagerV1, State> for ToplevelEvents {
+    fn event(
+        &self,
+        state: &mut State,
+        proxy: &ZwlrForeignToplevelManagerV1,
+        event: zwlr_foreign_toplevel_manager_v1::Event,
+        _: &Connection,
+        _: &QueueHandle<State>,
+    ) {
+        let zwlr_foreign_toplevel_manager_v1::Event::Toplevel { toplevel } = event else {
+            return;
+        };
+        match state
+            .toplevels()
+            .filter(|toplevels| toplevels.manager == *proxy)
+        {
+            Some(toplevels) => toplevels.cover.add(toplevel),
+            None => toplevel.destroy(),
+        }
+    }
+
+    event_created_child!(State, ZwlrForeignToplevelManagerV1, [
+        zwlr_foreign_toplevel_manager_v1::EVT_TOPLEVEL_OPCODE => (ZwlrForeignToplevelHandleV1, ToplevelEvents),
+    ]);
+}
+
+impl Dispatch2<ZwlrForeignToplevelHandleV1, State> for ToplevelEvents {
+    fn event(
+        &self,
+        state: &mut State,
+        proxy: &ZwlrForeignToplevelHandleV1,
+        event: zwlr_foreign_toplevel_handle_v1::Event,
+        _: &Connection,
+        _: &QueueHandle<State>,
+    ) {
+        let Some(toplevels) = state.toplevels() else {
+            return;
+        };
+        match event {
+            zwlr_foreign_toplevel_handle_v1::Event::State { state } => {
+                toplevels.cover.set_states(proxy, &state);
+            }
+            zwlr_foreign_toplevel_handle_v1::Event::Closed => {
+                toplevels.cover.remove(proxy);
+                proxy.destroy();
+            }
+            _ => return,
+        }
+        state.update_layer();
     }
 }
 

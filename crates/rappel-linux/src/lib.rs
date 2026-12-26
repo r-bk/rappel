@@ -1,4 +1,5 @@
 mod clipboard;
+mod cover;
 mod desktop;
 mod icon;
 mod instance;
