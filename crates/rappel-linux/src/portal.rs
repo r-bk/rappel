@@ -41,9 +41,9 @@ pub(crate) fn spawn(app_id: String, shortcut: Shortcut, sender: Sender<Option<St
             if let Err(error) = zbus::block_on(run(&app_id, &shortcut, &sender)) {
                 if error.kind() == HOTKEY_REFUSED {
                     tracing::warn!(
-                        "the desktop portal refused the hotkey, as when the user cancels GNOME's \
-                         dialog, so only a custom shortcut that runs `rappel toggle` shows and \
-                         hides the band"
+                        "the desktop portal refused the hotkey, as when the user cancels the \
+                         desktop's dialog, so only a custom shortcut that runs `rappel toggle` \
+                         shows and hides the band"
                     );
                 } else if error.kind() == PORTAL_STOPPED {
                     tracing::warn!(
@@ -214,7 +214,8 @@ fn bound_trigger(results: &HashMap<String, OwnedVariant>, id: &str) -> Option<St
 fn trigger_of(bound: &Shortcuts, id: &str) -> Option<String> {
     let (_, properties) = bound.iter().find(|(bound, _)| bound == id)?;
     let trigger = properties.get("trigger_description")?;
-    String::try_from(trigger.try_clone().ok()?).ok()
+    let trigger = String::try_from(trigger.try_clone().ok()?).ok()?;
+    (!trigger.is_empty()).then_some(trigger)
 }
 
 #[derive(Debug, Default)]
@@ -391,9 +392,10 @@ mod tests {
     }
 
     // Exercises reading the key of the hotkey from what the portal sends.
-    // Simulates the results of BindShortcuts, whose shortcuts list GNOME
-    // fills with a trigger description for each shortcut that has a key,
-    // and the shortcuts of a ShortcutsChanged signal.
+    // Simulates the results of BindShortcuts, in whose list GNOME gives a
+    // trigger description to each shortcut that has a key, and KDE an empty
+    // one to each that has none. Simulates the shortcuts of a
+    // ShortcutsChanged signal too.
     #[test]
     fn reads_the_key_of_the_hotkey() {
         // The results of a binding name the key of the hotkey.
@@ -409,10 +411,12 @@ mod tests {
             bound_trigger(&results, "toggle").as_deref(),
             Some("Press F11")
         );
-        // A shortcut without a trigger description, or missing from the
-        // list, names no key.
-        let keyless: Shortcuts = vec![shortcut("toggle", None)];
-        assert_eq!(trigger_of(&keyless, "toggle"), None);
+        // A shortcut without a trigger description, with an empty one, or
+        // missing from the list, names no key.
+        for trigger in [None, Some("")] {
+            let keyless: Shortcuts = vec![shortcut("toggle", trigger)];
+            assert_eq!(trigger_of(&keyless, "toggle"), None);
+        }
         assert_eq!(trigger_of(&bound, "missing"), None);
         // Results without a list name no key.
         assert_eq!(bound_trigger(&HashMap::new(), "toggle"), None);
