@@ -736,6 +736,109 @@ fn installs_on_plasma() {
     fs::remove_dir_all(&scratch.dir).unwrap();
 }
 
+// Exercises the shortcut that rappel install adds to Budgie and rappel
+// uninstall removes.
+// Simulates a system with GNOME and Budgie, whose gsettings keeps the list
+// of custom shortcuts in a file: an install from a session of GNOME and one
+// from a session of Budgie, an uninstall that only lists what it would do,
+// one whose change of the settings fails, and one that works; then an
+// install where the user has F12 on a shortcut of their own.
+#[test]
+fn adds_and_removes_the_shortcut_of_budgie() {
+    let scratch = Scratch::new("install-shortcut");
+    let list = scratch.dir.join("shortcuts");
+    let stub = |name: &str, text: &str| {
+        let path = scratch.dir.join("stubs").join(name);
+        fs::write(&path, text).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+    };
+    stub(
+        "budgie-desktop",
+        "#!/bin/sh\necho 'budgie-desktop 10.10.2'\n",
+    );
+    let gsettings = |set: &str, binding: &str| {
+        let text = format!(
+            "#!/bin/sh\n\
+             case \"$1 $3\" in\n\
+             'get custom-keybindings') read -r line < {0} && echo \"$line\" ;;\n\
+             'set custom-keybindings') {set} ;;\n\
+             'get binding') echo \"{binding}\" ;;\n\
+             esac\n",
+            list.display()
+        );
+        stub("gsettings", &text);
+    };
+    let keep = format!("echo \"$4\" > {}", list.display());
+    gsettings(&keep, "''");
+    fs::write(&list, "@as []\n").unwrap();
+    let run_in = |desktop: &str, args: &[&str]| {
+        let output = scratch
+            .command(Path::new(RAPPEL), args, "")
+            .env("XDG_CURRENT_DESKTOP", desktop)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        let text = |bytes| String::from_utf8(bytes).unwrap();
+        (text(output.stdout), text(output.stderr))
+    };
+    let run = |args: &[&str]| run_in("Budgie:GNOME", args);
+    let has = |text: &str, wanted: &str| {
+        assert!(text.lines().any(|line| line == wanted), "{wanted}: {text}");
+    };
+    let own = "['/org/buddiesofbudgie/settings-daemon/plugins/media-keys/\
+               custom-keybindings/custom-rappel/']\n";
+    // From GNOME the install leaves Budgie alone, although it is there.
+    let entry = scratch
+        .home
+        .join(".config/autostart/io.rbk.rappel-budgie.desktop");
+    let (stdout, _) = run_in("ubuntu:GNOME", &["install", "--unattended"]);
+    assert!(!stdout.contains("Budgie"), "{stdout}");
+    assert_eq!(fs::read_to_string(&list).unwrap(), "@as []\n");
+    assert!(!entry.exists());
+    // From Budgie it adds the shortcut and says so, and writes the entry
+    // that starts rappel with the session.
+    let (stdout, _) = run(&["install", "--unattended"]);
+    has(
+        &stdout,
+        "added F12 to the shortcuts of Budgie, to show and hide rappel",
+    );
+    assert_eq!(fs::read_to_string(&list).unwrap(), own);
+    assert!(entry.is_file());
+    // A dry run names the shortcut and leaves it.
+    let (stdout, _) = run(&["uninstall", "--dry-run"]);
+    has(&stdout, "would remove the shortcut of rappel from Budgie");
+    assert_eq!(fs::read_to_string(&list).unwrap(), own);
+    // Where gsettings fails, the uninstall gives its error, says what to do
+    // by hand, and removes the rest.
+    gsettings("echo 'no bus' >&2; exit 1", "''");
+    let (_, stderr) = run(&["uninstall"]);
+    has(
+        &stderr,
+        "rappel: cannot remove the shortcut of rappel from Budgie: gsettings set \
+         org.buddiesofbudgie.settings-daemon.plugins.media-keys custom-keybindings [] \
+         failed: no bus; remove it in the keyboard settings of Budgie",
+    );
+    assert!(!scratch.binary().exists());
+    // The next uninstall removes the shortcut that was left.
+    gsettings(&keep, "''");
+    let (stdout, _) = run(&["uninstall"]);
+    has(&stdout, "removed the shortcut of rappel from Budgie");
+    assert_eq!(fs::read_to_string(&list).unwrap(), "[]\n");
+    // F12 on a shortcut of the user stays theirs, and the install says how
+    // to add one on another key.
+    fs::write(&list, "['/custom0/']\n").unwrap();
+    gsettings(&keep, "'F12'");
+    let (_, stderr) = run(&["install", "--unattended"]);
+    let wanted = format!(
+        "rappel: F12 has another use in Budgie; add a custom shortcut that runs \
+         `{} toggle` in the keyboard settings of Budgie",
+        scratch.binary().display()
+    );
+    has(&stderr, &wanted);
+    assert_eq!(fs::read_to_string(&list).unwrap(), "['/custom0/']\n");
+    fs::remove_dir_all(&scratch.dir).unwrap();
+}
+
 // Exercises rappel install outside the session of the desktop.
 // Simulates a shell over ssh, without XDG_CURRENT_DESKTOP,
 // XDG_SESSION_TYPE and WAYLAND_DISPLAY: rappel names what it found, and

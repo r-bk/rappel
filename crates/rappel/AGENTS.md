@@ -770,7 +770,12 @@ The binary (vision 6.1): it wires the library crates together. The root
   replace a newer rappel in `~/.local/bin` unless given
   `--allow-downgrade`, and starts the unit when the unit is not active.
   In a session of Budgie it also writes the autostart entry of `data/`,
-  which starts the unit in such a session alone.
+  which starts the unit in such a session alone, and adds F12 to the custom
+  shortcuts of Budgie through the `gsettings` command (`budgie.rs`). It
+  never changes a shortcut that is there, and a shortcut that it cannot add
+  is a note, not an error. The name of rappel's shortcut keeps `custom` in
+  it, since Budgie removes no other from labwc
+  ([labwc_bridge.py](https://github.com/BuddiesOfBudgie/budgie-desktop/blob/v10.10.2/src/bridges/labwc/labwc_bridge.py#L1041-L1070)).
   It creates the directory of `config.kdl`, and only warns when it cannot.
   `rappel uninstall` removes what it wrote, and `config.kdl` and the files
   of the store (`rappel_store::files`) with their directories only when

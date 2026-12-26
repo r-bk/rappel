@@ -1,6 +1,6 @@
 # M15 Budgie: rappel on Ubuntu Budgie as on Ubuntu
 
-Status: steps 1 and 2 done.
+Status: steps 1 to 3 done.
 
 ## Why
 
@@ -40,16 +40,20 @@ work. These did not:
    session of Budgie. `rappel uninstall` removes it. In the virtual machine
    rappel ran within 2 seconds of the start of labwc, a logout ended it, and
    the next login started it again.
-3. **F12.** `rappel install` adds a custom shortcut of Budgie that runs
-   `rappel toggle`, next to those of the user:
-   - It leaves F12 alone when another custom shortcut has it, and prints how
-     to pick another key.
+3. **F12.** In a session of Budgie, `rappel install` adds a custom shortcut
+   that runs `rappel toggle`, next to those of the user:
+   - It leaves F12 alone when another shortcut has it, a custom one or one
+     that Budgie offers itself, and says to add a shortcut on another key.
+   - It adds none when a custom shortcut already runs `rappel toggle`.
    - An upgrade keeps the key that the user gave the shortcut.
    - The install says that it added F12, since Budgie asks nobody to confirm
      it.
-   - `rappel uninstall` removes the shortcut.
+   - `rappel uninstall` removes the shortcut that the install added, and no
+     other.
 4. **The install.** `rappel install` accepts Budgie 10.10 and newer, and the
-   README and the targets of the vision name Ubuntu Budgie.
+   README and the targets of the vision name Ubuntu Budgie. The changelog
+   records steps 2 to 4 together, since the install refuses Budgie until
+   then.
 
 The session manager of Budgie runs without systemd
 (`budgie-session --builtin`,
@@ -59,15 +63,21 @@ entries for its desktop
 ([main.c](https://github.com/BuddiesOfBudgie/budgie-session/blob/v1.0.1/gnome-session/main.c),
 [gsm-autostart-app.c](https://github.com/BuddiesOfBudgie/budgie-session/blob/v1.0.1/gnome-session/gsm-autostart-app.c#L141-L142)).
 
-Budgie follows the list of custom shortcuts live and writes the key bindings
-of labwc from it, but it removes only the entries whose name holds `custom`
+Budgie keeps its shortcuts in GSettings. It follows the list of custom
+shortcuts live and writes the key bindings of labwc from it, but it removes
+only the entries whose name holds `custom`
 ([labwc_bridge.py](https://github.com/BuddiesOfBudgie/budgie-desktop/blob/v10.10.2/src/bridges/labwc/labwc_bridge.py#L1040-L1112)).
 
 ## Hidden behaviour changes
 
 - Step 1 changes only the harness and the tests, so none in rappel.
-- `rappel install` writes the autostart entry from a session of Budgie alone.
-  A user who installs from another desktop runs it again in Budgie.
+- `rappel install` writes the autostart entry and adds F12 from a session of
+  Budgie alone. A user who installs from another desktop runs it again in
+  Budgie.
+- `rappel uninstall`, also with `--dry-run`, runs `gsettings` on every
+  system, to learn whether the shortcut is there.
+- An install changes the settings of the desktop, which it did not do before.
+  Every install in Budgie adds the shortcut when it is missing.
 
 ## Decisions
 
@@ -77,13 +87,22 @@ of labwc from it, but it removes only the entries whose name holds `custom`
 | Drive labwc through its Wayland protocols                 | It has no scripts as GNOME Shell and KWin have, and the protocols need no other program                                                                                                                                                                                                                           |
 | Take `wayland-protocols-wlr` and `wayland-protocols-misc` | They hold the bindings of these protocols, are MIT-licensed, and smithay-client-toolkit already brings them                                                                                                                                                                                                       |
 | Start the unit from the autostart entry, not rappel       | The unit starts rappel again after a crash and after `rappel restart`, as on the other desktops                                                                                                                                                                                                                   |
-| Write the entry only from a session of Budgie             | An install leaves a desktop alone that the user does not run, also when it is installed                                                                                                                                                                                                                           |
+| Set Budgie up only from a session of Budgie               | An install leaves a desktop alone that the user does not run, also when it is installed                                                                                                                                                                                                                           |
 | Name the entry `io.rbk.rappel-budgie.desktop`             | A user who adds rappel to the autostart in the settings of Budgie gets a copy of its desktop file, `io.rbk.rappel.desktop` ([settings_autostart.vala](https://github.com/BuddiesOfBudgie/budgie-desktop/blob/v10.10.2/src/panel/settings/settings_autostart.vala#L53-L62)), and the install leaves that one alone |
+| Change the shortcuts through the `gsettings` command      | Ubuntu Budgie installs it, and it needs no library. Without it the install says to add the shortcut by hand. The install reads the list again after the change, since the command succeeds also when dconf could not write                                                                                        |
+| Add the shortcut again when it is gone                    | Budgie leaves no trace of a shortcut that the user removed. A user who wants none can keep it without a key, which an upgrade leaves as it is                                                                                                                                                                     |
 | Show the entry in the settings of Budgie                  | The user can turn the start at login off there. The next `rappel install` turns it on again, as it enables the unit on the other desktops                                                                                                                                                                         |
 | Find the band by a pixel and its focus by a key           | labwc lists no layer surface. A key that reaches the shell shows the focus as the user sees it                                                                                                                                                                                                                    |
 
 ## Limits
 
+- labwc repeats a shortcut while its key is held, after 600 ms and then
+  every 40 ms by default
+  ([keyboard.c](https://github.com/labwc/labwc/blob/0.9.3/src/input/keyboard.c#L554-L591)).
+  So F12 held for 2 seconds toggles rappel about 30 times and leaves it shown
+  or hidden by chance. A press shorter than the delay toggles once. The
+  portals of GNOME and Plasma tell rappel when the key comes up, and
+  `rappel toggle` cannot know it.
 - labwc takes the focus from the band when a window behind it closes. The
   hotkey gives it back.
 - The tests run at scale 1, on the monitors of 1280 x 720 that wlroots makes.

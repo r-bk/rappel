@@ -87,7 +87,7 @@ instructions go to `~/.claude/CLAUDE.md`, which does not count.
   directory of `config.kdl`,
   reloads systemd, enables the unit and starts it when it is not active.
   In a session of Budgie it also writes an autostart entry that starts the
-  unit there (`docs/plans/budgie.md`).
+  unit there, and adds a shortcut on F12 (`docs/plans/budgie.md`).
   The portal Registry needs the desktop file for the hotkey (vision 8.5).
   It updates the modification time of the icon theme's directory, since
   GNOME Shell reads the files of a theme again only when that time changes
