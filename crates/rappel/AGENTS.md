@@ -80,7 +80,7 @@ The binary (vision 6.1): it wires the library crates together. The root
 - The colors and the fonts follow the desktop. rappel starts the thread of
   the desktop's settings before it sets up the GPU, then waits for its first
   reading until `DESKTOP_WAIT` after the start of the thread, and takes
-  GNOME's defaults when none comes, before it sets up the fonts. The `theme`
+  the defaults when none comes, before it sets up the fonts. The `theme`
   setting names the theme of each style, or one for both; GNOME's Default
   style counts as light. `color-scheme` takes the desktop's style with
   `system`, the default, or pins `light` or `dark`, whose theme stays
