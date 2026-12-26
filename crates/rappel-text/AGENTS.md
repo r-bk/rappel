@@ -37,7 +37,9 @@ metrics (vision 10). The root `AGENTS.md` applies; these invariants add to it.
   In a font that stays antialiased, its hint style `none` or `hinting`
   false turns hinting off and its `embeddedbitmap` false keeps embedded
   bitmaps out, since cairo's `_get_pattern_ft_options` reads these three
-  only there.
+  only there. A match carries the font's `rgba` too, which the merge leaves
+  out: the binary takes it on Plasma, where the rules decide the subpixel
+  order.
   The skrifa rasterizer draws outlines, the color bitmaps of CBDT and
   sbix and the layers of COLR, so embedded gray bitmaps change FreeType's
   glyphs alone.
