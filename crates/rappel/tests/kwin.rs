@@ -3,8 +3,8 @@ mod common;
 use std::{fs, path::Path};
 
 use common::{
-    APP_ID, Band, focused, foreground, kwin_session, lavapipe, logs, reference_client, rgb,
-    start_with, wait_for_hotkey,
+    APP_ID, Band, focused, foreground, kwin_session, lavapipe, logged_line, logs, reference_client,
+    rgb, start_with, wait_for_hotkey,
 };
 use rappel_harness::{Session, Window, reference};
 
@@ -313,4 +313,31 @@ fn hides_the_band_for_the_about_window_on_kwin() {
             Ok((window.title == ABOUT_TITLE && window.focused).then_some(()))
         })
         .unwrap();
+}
+
+// Exercises how rappel draws text on Plasma, which leaves it to fontconfig.
+// Simulates a user who picked BGR subpixels and full hinting on the Fonts
+// page of System Settings, which writes them as rules of fontconfig.
+#[test]
+#[ignore = "starts KWin; cargo xtask harness runs it"]
+fn draws_text_by_the_rules_of_fontconfig_on_kwin() {
+    logs();
+    let Some(mut session) = kwin_session(1, "height=\"80%\"", "") else {
+        return;
+    };
+    let rules = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/plasma-fonts.conf");
+    let vars = [
+        ("VK_DRIVER_FILES", lavapipe()),
+        ("FONTCONFIG_FILE", rules.into_os_string()),
+    ];
+    let _rappel = start_with(&mut session, &[], vars);
+    // The terminal and the interface draw by the rules.
+    for font in ["the terminal", "the tabs and the About window"] {
+        session
+            .wait_for("rappel to draw by the rules", |session| {
+                let parts = [font, "antialias=Subpixel(Bgr)", "hint_style=Full"];
+                Ok(logged_line(session.dir(), &parts).then_some(()))
+            })
+            .unwrap();
+    }
 }
