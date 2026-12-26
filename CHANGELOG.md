@@ -26,7 +26,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Konsole does. After you change one of these three, run
   `rappel restart`. With the default `input-method "auto"`,
   rappel uses the input method that you pick under Virtual Keyboard in
-  System Settings.
+  System Settings. `rappel run --window` and the About window show in the
+  window frame of Plasma, as on other desktops that draw it.
 
 ### Fixed
 
