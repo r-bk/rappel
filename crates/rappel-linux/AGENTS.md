@@ -200,7 +200,7 @@ The root `AGENTS.md` applies; these invariants add to it.
   that the desktop is Plasma (`Desktop::plasma`), and its `available` then
   decides `Desktop::input_methods` in place of GNOME's input sources, which
   Plasma leaves empty.
-  A thread that fails before its first reading sends GNOME's defaults
+  A thread that fails before its first reading sends the defaults
   instead, so that nothing waits for a reading that cannot come.
   `follow_desktop` does not wait for it. `first_desktop` runs the event
   loop until the first one comes or a deadline passes, and keeps the other

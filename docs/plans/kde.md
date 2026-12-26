@@ -523,7 +523,7 @@ COSMIC and niri (21 Later).
 - Scales such as 115% can shrink the band by up to 19 logical pixels.
 - On a Plasma without the portal of GTK or without kde-gtk-config, the
   fonts, the text scale, the animations, the double click and the blink of
-  the cursor keep GNOME's defaults. Kubuntu installs both.
+  the cursor keep their defaults. Kubuntu installs both.
 - A change of the antialiasing, the subpixel order or the hinting on Plasma
   needs `rappel restart`.
 - The other layer-shell compositors are not tested. On Sway, by its code,
