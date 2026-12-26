@@ -1,6 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
-  <path fill="#2e3436" d="M1 1 h14 a1 1 0 0 1 0 2 h-14 a1 1 0 0 1 0 -2 Z"/>
-  <path fill="#2e3436" fill-rule="evenodd" d="M2 3 h12 v8.5 a2.5 2.5 0 0 1 -2.5 2.5 h-7 a2.5 2.5 0 0 1 -2.5 -2.5 Z M3.5 4.5 v7 a1 1 0 0 0 1 1 h7 a1 1 0 0 0 1 -1 v-7 Z"/>
-  <path fill="#2e3436" d="M5.2 6.2 a0.75 0.75 0 0 1 1.06 0 l1.8 1.8 a0.75 0.75 0 0 1 0 1.06 l-1.8 1.8 a0.75 0.75 0 0 1 -1.06 -1.06 l1.27 -1.27 l-1.27 -1.27 a0.75 0.75 0 0 1 0 -1.06 Z"/>
-  <rect fill="#2e3436" x="8.5" y="9.5" width="3" height="1.5" rx="0.5"/>
+  <style type="text/css" id="current-color-scheme">.ColorScheme-Text { color: #2e3436; }</style>
+  <path class="ColorScheme-Text" fill="currentColor" d="M1 1 h14 a1 1 0 0 1 0 2 h-14 a1 1 0 0 1 0 -2 Z"/>
+  <path class="ColorScheme-Text" fill="currentColor" fill-rule="evenodd" d="M2 3 h12 v8.5 a2.5 2.5 0 0 1 -2.5 2.5 h-7 a2.5 2.5 0 0 1 -2.5 -2.5 Z M3.5 4.5 v7 a1 1 0 0 0 1 1 h7 a1 1 0 0 0 1 -1 v-7 Z"/>
+  <path class="ColorScheme-Text" fill="currentColor" d="M5.2 6.2 a0.75 0.75 0 0 1 1.06 0 l1.8 1.8 a0.75 0.75 0 0 1 0 1.06 l-1.8 1.8 a0.75 0.75 0 0 1 -1.06 -1.06 l1.27 -1.27 l-1.27 -1.27 a0.75 0.75 0 0 1 0 -1.06 Z"/>
+  <rect class="ColorScheme-Text" fill="currentColor" x="8.5" y="9.5" width="3" height="1.5" rx="0.5"/>
 </svg>

@@ -3838,6 +3838,28 @@ mod tests {
         }
     }
 
+    // Exercises the colors of the symbolic icon.
+    // Simulates Plasma, which replaces the style element of that id by one
+    // with the colors of the panel, and leaves alone a shape that names a
+    // color of its own.
+    #[test]
+    fn leaves_the_color_of_the_symbolic_icon_to_plasma() {
+        let icon = data(&format!("icons/{APP_ID}-symbolic.svg"));
+        assert!(icon.contains(r#"<style type="text/css" id="current-color-scheme">"#));
+        // Every shape takes the color of the text from that element.
+        let shapes: Vec<&str> = icon
+            .lines()
+            .filter(|line| line.contains("<path") || line.contains("<rect"))
+            .collect();
+        assert_eq!(shapes.len(), 4);
+        for shape in shapes {
+            assert!(
+                shape.contains(r#"class="ColorScheme-Text" fill="currentColor""#),
+                "{shape}"
+            );
+        }
+    }
+
     // Exercises the D-Bus service file and the user unit that come with
     // rappel.
     // Simulates the session bus starting rappel for a call to its name,
