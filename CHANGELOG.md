@@ -10,6 +10,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The example of the `font` setting that `rappel config defaults` prints
   names Ubuntu Sans Mono at 13 points. Without the setting rappel still
   takes the font of the desktop.
+- When a library or a Vulkan driver is missing, `rappel install` prints the
+  command that adds it on Fedora too, next to the one for Ubuntu.
 
 ### Fixed
 
