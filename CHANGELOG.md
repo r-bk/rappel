@@ -7,8 +7,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
-- rappel runs on KDE Plasma 6.6 and newer, such as on Kubuntu 26.04. The
-  command that installs it on GNOME installs it there too.
+- rappel runs on KDE Plasma 6.6 and newer on Wayland, such as on Kubuntu
+  26.04. The command that installs it on GNOME installs it there too.
 
   On Plasma the drop-down terminal stays above other windows, except a
   fullscreen one that you work in, and out of the task manager and alt-tab.
@@ -20,11 +20,13 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   hide-on-focus-loss #true
   ```
 
-  rappel takes the colors, the fonts and the animations of Plasma, as it
-  takes those of GNOME, and draws text with the anti-aliasing, the
-  sub-pixel rendering and the hinting of Plasma's font settings, as
-  Konsole does. After you change one of these three, run
-  `rappel restart`. With the default `input-method "auto"`,
+  rappel follows the dark or light style, the accent color, the fonts and
+  the animations of Plasma, as it follows those of GNOME. The fonts and
+  the animations need the GTK portal and kde-gtk-config, which Kubuntu
+  installs. rappel draws text with the anti-aliasing, the sub-pixel
+  rendering and the hinting of Plasma's font settings, as Konsole does.
+  After you change the anti-aliasing, the sub-pixel rendering or the
+  hinting, run `rappel restart`. With the default `input-method "auto"`,
   rappel uses the input method that you pick under Virtual Keyboard in
   System Settings. `rappel run --window` and the About window show in the
   window frame of Plasma, as on other desktops that draw it.
