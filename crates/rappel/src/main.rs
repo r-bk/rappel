@@ -2,6 +2,7 @@ mod about;
 mod args;
 mod bindings;
 mod blink;
+mod budgie;
 mod busy;
 mod claude;
 mod clicks;

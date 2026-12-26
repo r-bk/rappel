@@ -12,7 +12,14 @@ use std::{
 use clap_complete::Shell;
 use rustix::process::{Uid, geteuid};
 
-use crate::{args, busy::SHELLS, claude, errors::CommandError, version::VERSION};
+use crate::{
+    args,
+    budgie::{self, Added},
+    busy::SHELLS,
+    claude,
+    errors::CommandError,
+    version::VERSION,
+};
 
 const DESKTOP: &str = include_str!("../data/io.rbk.rappel.desktop");
 const SERVICE: &str = include_str!("../data/dbus-1/io.rbk.rappel.service");
@@ -176,10 +183,30 @@ pub fn install(allow_downgrade: bool, unattended: bool) -> Result<(), CommandErr
             services.display()
         );
     }
+    if budgie {
+        add_shortcut(&binary);
+    }
     if let Some(note) = path_note(&places.bin, &binary, env::var_os("PATH"), new_bin) {
         eprintln!("rappel: {note}");
     }
     Ok(())
+}
+
+fn add_shortcut(binary: &Path) {
+    let binary = binary.display();
+    let why = match budgie::add_shortcut(budgie::gsettings, &binary.to_string()) {
+        Ok(Added::New) => {
+            let _ = crate::print("added F12 to the shortcuts of Budgie, to show and hide rappel\n");
+            return;
+        }
+        Ok(Added::Kept) => return,
+        Ok(Added::Taken) => "F12 has another use in Budgie".to_owned(),
+        Err(cause) => format!("cannot add F12 to the shortcuts of Budgie: {cause}"),
+    };
+    eprintln!(
+        "rappel: {why}; add a custom shortcut that runs `{binary} toggle` in the keyboard \
+         settings of Budgie"
+    );
 }
 
 fn path_note(bin: &Path, binary: &Path, path: Option<OsString>, new: bool) -> Option<String> {
@@ -205,12 +232,24 @@ pub fn uninstall(purge: bool, dry_run: bool) -> Result<(), CommandError<'static>
     let purged = if purge { purged() } else { Vec::new() };
     let found = places.found();
     let enabled = places.unit().is_file();
+    let shortcut = budgie::has_shortcut(budgie::gsettings);
     if dry_run {
         let purged = purged.iter().flat_map(Found::paths);
-        return preview(enabled, found.paths().chain(purged));
+        return preview(enabled, shortcut, found.paths().chain(purged));
     }
     if enabled {
         systemctl(&["disable", UNIT_NAME])?;
+    }
+    if shortcut {
+        match budgie::remove_shortcut(budgie::gsettings) {
+            Ok(()) => {
+                let _ = crate::print("removed the shortcut of rappel from Budgie\n");
+            }
+            Err(cause) => eprintln!(
+                "rappel: cannot remove the shortcut of rappel from Budgie: {cause}; remove it \
+                 in the keyboard settings of Budgie"
+            ),
+        }
     }
     if let Err(error) = claude::settings::uninstall() {
         keeps_claude_settings(&error);
@@ -258,11 +297,15 @@ fn purged() -> Vec<Found> {
 
 fn preview<'a>(
     enabled: bool,
+    shortcut: bool,
     paths: impl Iterator<Item = &'a PathBuf>,
 ) -> Result<(), CommandError<'static>> {
     let mut steps = Vec::new();
     if enabled {
         steps.push(format!("disable {UNIT_NAME}"));
+    }
+    if shortcut {
+        steps.push("remove the shortcut of rappel from Budgie".to_owned());
     }
     match claude::settings::found() {
         Ok(found) => {

@@ -889,9 +889,9 @@ part 6).
 ## The hotkey
 
 The hotkey that shows and hides rappel does not come through `wl_keyboard`,
-which sends keys only to the window with the focus. It comes from the
-GlobalShortcuts portal, over D-Bus, also while rappel is hidden (vision
-8.5):
+which sends keys only to the window with the focus. On GNOME and on KDE
+Plasma it comes from the GlobalShortcuts portal, over D-Bus, also while
+rappel is hidden (vision 8.5):
 
 1. At start, the binary binds a shortcut with the ID `toggle` and the
    preferred trigger F12 (`HOTKEY` and `HOTKEY_TRIGGER` in
@@ -936,6 +936,12 @@ keeps running without the hotkey:
   rappel's old session, with its grab of the key, so a new binding, even
   from a new rappel, gets no key presses until the backend stops too
   (vision 8.5).
+
+The portals of Budgie have no GlobalShortcuts. There `rappel install` adds a
+custom shortcut on F12 that runs `rappel toggle` (`docs/plans/budgie.md`),
+and the compositor starts that command for each press. It also starts it for
+every repeat of a held key, so a hotkey that is held for longer than the
+repeat delay toggles again and again.
 
 The same toggle comes from `rappel toggle`, which a custom shortcut of
 GNOME can run in place of the portal's (vision 8.5). That process calls

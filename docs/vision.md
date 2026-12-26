@@ -826,7 +826,9 @@ a non-goal for now.
   the session and stays resident, hidden.
 - Fallback: the user binds `rappel toggle` as a GNOME custom shortcut, the
   way Guake and Tilda users do. `rappel toggle` forwards its command to the
-  resident instance (16).
+  resident instance (16). The portals of Budgie have no GlobalShortcuts, so
+  there `rappel install` adds such a shortcut on F12
+  (`docs/plans/budgie.md`).
   - Since GNOME 49, gnome-settings-daemon starts the command of a custom
     shortcut without an activation token
     ([commit](https://gitlab.gnome.org/GNOME/gnome-settings-daemon/-/commit/28eeedc59660ca23392b3dc348a7fedc2a159599),
