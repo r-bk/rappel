@@ -212,14 +212,14 @@ mod tests {
     #[test]
     fn takes_the_desktops_monospace_font() {
         // The default: the first of the fonts of Ubuntu and GNOME and the
-        // machine's monospace font that is there, at 13 points, grayscale,
+        // machine's monospace font that is there, at 11 points, grayscale,
         // slight hinting.
         let spec = terminal(&Desktop::default(), &FontSetting::default(), true);
         assert_eq!(
             spec,
             FontSpec {
                 family: "Ubuntu Sans Mono,Adwaita Mono,Monospace".to_owned(),
-                points: 13.0,
+                points: 11.0,
                 dpi: 96.0,
                 regular: Weight::REGULAR,
                 bold: Weight::BOLD,
