@@ -116,9 +116,10 @@ module errors {
             field missing type="String"
         }
         error INSTALL_LACKING display="the system lacks a library that rappel opens" {
-            spec { format "rappel needs {libraries}; on Ubuntu, run `sudo apt install {packages}`, then install again" }
+            spec { format "rappel needs {libraries}; run `sudo apt install {apt}` on Ubuntu or `sudo dnf install {dnf}` on Fedora, then install again" }
             field libraries type="String"
-            field packages type="String"
+            field apt type="String"
+            field dnf type="String"
         }
         error NO_HOME display="rappel finds no home directory: HOME is not an absolute path"
         error INSTALL_AS_ROOT display="run rappel install as the user who uses rappel, not as root"
