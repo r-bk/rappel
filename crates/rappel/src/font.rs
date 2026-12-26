@@ -1,6 +1,7 @@
 use rappel_linux::{Antialiasing, Desktop, Hinting};
 use rappel_text::{
-    Antialias, FontDescription, FontSize, HintStyle, RasterKind, SubpixelOrder, Weight,
+    Antialias, Discovery, FontDescription, FontQuery, FontSize, HintStyle, Match, RasterKind,
+    Slant, SubpixelOrder, Weight,
 };
 use rappel_ui::{FontSpec, Fonts};
 
@@ -24,7 +25,7 @@ pub fn terminal(desktop: &Desktop, setting: &FontSetting, subpixel: bool) -> Fon
     }
     let dpi = DPI * desktop.text_scaling;
     let regular = description.weight.min(Weight(Weight::MAX.0 - BOLDENING));
-    FontSpec {
+    let spec = FontSpec {
         family: description.family.unwrap_or_else(|| MONOSPACE.to_owned()),
         points: setting
             .size
@@ -34,13 +35,14 @@ pub fn terminal(desktop: &Desktop, setting: &FontSetting, subpixel: bool) -> Fon
         bold: Weight(regular.0 + BOLDENING),
         antialias: antialias(desktop, subpixel),
         hint_style: hint_style(desktop.hinting),
-    }
+    };
+    rendered(desktop, spec, subpixel)
 }
 
 pub fn interface(desktop: &Desktop, subpixel: bool) -> FontSpec {
     let description = FontDescription::parse(&desktop.font);
     let dpi = DPI * desktop.text_scaling;
-    FontSpec {
+    let spec = FontSpec {
         family: description.family.unwrap_or_else(|| SANS.to_owned()),
         points: points(description.size, dpi),
         dpi,
@@ -48,7 +50,8 @@ pub fn interface(desktop: &Desktop, subpixel: bool) -> FontSpec {
         bold: Weight::BOLD,
         antialias: antialias(desktop, subpixel),
         hint_style: hint_style(desktop.hinting),
-    }
+    };
+    rendered(desktop, spec, subpixel)
 }
 
 pub fn fallback(desktop: &Desktop) -> Desktop {
@@ -137,6 +140,35 @@ fn points(size: Option<FontSize>, dpi: f64) -> f64 {
     kept
 }
 
+fn rendered(desktop: &Desktop, spec: FontSpec, subpixel: bool) -> FontSpec {
+    if !desktop.plasma {
+        return spec;
+    }
+    let query = FontQuery {
+        family: spec.family.clone(),
+        weight: spec.regular,
+        slant: Slant::Roman,
+        points: spec.points,
+        dpi: spec.dpi,
+        hint_style: spec.hint_style,
+    };
+    match Discovery::new().and_then(|discovery| discovery.best(&query)) {
+        Ok(found) => matched(spec, &found, subpixel),
+        Err(_) => spec,
+    }
+}
+
+fn matched(spec: FontSpec, found: &Match, subpixel: bool) -> FontSpec {
+    FontSpec {
+        antialias: match found.subpixel_order {
+            Some(order) if subpixel => Antialias::Subpixel(order),
+            _ => Antialias::Gray,
+        },
+        hint_style: found.hint_style.unwrap_or(spec.hint_style),
+        ..spec
+    }
+}
+
 fn antialias(desktop: &Desktop, subpixel: bool) -> Antialias {
     match desktop.antialiasing {
         Antialiasing::None => Antialias::None,
@@ -161,6 +193,10 @@ fn hint_style(hinting: Hinting) -> HintStyle {
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
+    use rappel_text::Candidate;
+
     use super::*;
 
     fn desktop(monospace: &str) -> Desktop {
@@ -381,6 +417,44 @@ mod tests {
             let spec = terminal(&with(Antialiasing::Grayscale, rgb, hinting), &none, true);
             assert_eq!(spec.hint_style, expected);
         }
+    }
+
+    // Exercises how rappel draws text on Plasma, where fontconfig decides.
+    // Simulates the match of a font on Kubuntu, whose rules ask for
+    // subpixels, one after the user turned them off and hinting to full, and
+    // one that no rule touches.
+    #[test]
+    fn draws_text_on_plasma_as_fontconfig_says() {
+        let found = |subpixel_order, hint_style| Match {
+            subpixel_order,
+            hint_style,
+            ..Match::unmatched(Candidate {
+                family: "Hack".to_owned(),
+                style: "Regular".to_owned(),
+                path: PathBuf::from("/fonts/Hack-Regular.ttf"),
+                index: 0,
+            })
+        };
+        let options = |found: &Match, subpixel| {
+            let spec = matched(FontSpec::new("Hack", 10.0), found, subpixel);
+            (spec.antialias, spec.hint_style)
+        };
+        // The subpixel order and the hint style are those of the match.
+        let kubuntu = found(Some(SubpixelOrder::Bgr), Some(HintStyle::Medium));
+        assert_eq!(
+            options(&kubuntu, true),
+            (Antialias::Subpixel(SubpixelOrder::Bgr), HintStyle::Medium)
+        );
+        // A GPU without dual-source blending draws gray.
+        assert_eq!(options(&kubuntu, false).0, Antialias::Gray);
+        // No subpixel order draws gray too, and no hint style keeps the
+        // one that rappel asked for.
+        let off = found(None, Some(HintStyle::Full));
+        assert_eq!(options(&off, true), (Antialias::Gray, HintStyle::Full));
+        assert_eq!(
+            options(&found(None, None), true),
+            (Antialias::Gray, HintStyle::Slight)
+        );
     }
 
     // Exercises the set-up of fonts before rappel takes them.

@@ -97,10 +97,12 @@ The binary (vision 6.1): it wires the library crates together. The root
   setting wins over both. The size is taken at 96 dpi times
   `text-scaling-factor`, and the weight at most 700, with bold 300 heavier,
   as VTE draws it. `font-antialiasing`, `font-rgba-order` and
-  `font-hinting` give the antialiasing and the hint style, and a GPU without
-  dual-source blending draws grayscale. A change sets up new `Fonts`, which
-  lay out every row again, and resizes the grid. rappel takes new fonts only
-  once it has measured their cells (`font::set_up`): a font that it cannot
+  `font-hinting` give the antialiasing and the hint style, except on Plasma
+  (`Desktop::plasma`), where the match of fontconfig for the font gives them
+  (`font::rendered`), as for Qt. A GPU without dual-source blending draws
+  grayscale. A change sets up new `Fonts`, which lay out every row again,
+  and resizes the grid. rappel takes new fonts only once it has measured
+  their cells (`font::set_up`): a font that it cannot
   draw leaves the terminal with its font, or at start with GNOME's default
   font, and is not tried again until the desktop names another one. The
   size of a font name outside the range of the `size` setting takes the
