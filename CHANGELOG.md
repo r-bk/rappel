@@ -26,6 +26,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   over that window. While any window is fullscreen, it also covers the
   notifications of the desktop. `rappel install` still supports only GNOME
   and KDE Plasma.
+- On Ubuntu Budgie the cursor, the selection and the marks of the tabs were
+  always blue. They now follow the accent color of the desktop.
 
 ## [0.25.0] - 2026-12-26
 
