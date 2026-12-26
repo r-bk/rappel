@@ -120,7 +120,7 @@ appearance {
     // the /- to set it.
     /-font {
         family "Ubuntu Sans Mono"
-        size 11
+        size 13
     }
 }
 
@@ -1475,7 +1475,7 @@ mod tests {
         let (settings, problems) = read(&printed);
         let ubuntu = FontSetting {
             name: Some(FontDescription::parse("Ubuntu Sans Mono")),
-            size: Some(11.0),
+            size: Some(13.0),
         };
         assert_eq!(settings.font, ubuntu);
         assert_eq!(problems, Vec::<String>::new());
