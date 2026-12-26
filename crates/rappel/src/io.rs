@@ -918,9 +918,14 @@ mod tests {
                     return;
                 }
                 let left = deadline.saturating_duration_since(Instant::now());
+                let woken = self.woken.recv_timeout(left).is_ok();
+                if !woken {
+                    self.io.snapshot(&mut self.snapshot, |_| true);
+                }
                 assert!(
-                    self.woken.recv_timeout(left).is_ok(),
-                    "timed out waiting for {what}"
+                    woken,
+                    "timed out waiting for {what} on {:?}",
+                    lines(&self.snapshot)
                 );
             }
         }
