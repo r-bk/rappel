@@ -1176,6 +1176,14 @@ the area that the panels leave free. All the rest is as above: one
 transparent pixel, an empty input region, the keyboard focus, and the band
 as a subsurface (`map` in `crates/rappel-linux/src/wayland.rs`).
 
+Other compositors with wlr-layer-shell, such as labwc, show a fullscreen
+window above the top layer, so the band would open behind it. Where the
+compositor tells which windows are fullscreen, through
+[wlr-foreign-toplevel-management](https://wayland.app/protocols/wlr-foreign-toplevel-management-unstable-v1),
+rappel moves the surface to the overlay layer, the highest one, while there
+is such a window, and back to the top layer when the band loses the focus
+(`update_layer` in the same file).
+
 `rappel run --window` opens a window of one surface instead: wgpu draws
 straight into the toplevel, which takes the clicks too, and GNOME Shell
 places it as it places any window (vision 8.7). It opens 80 by 24 cells

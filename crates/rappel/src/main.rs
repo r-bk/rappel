@@ -1022,7 +1022,8 @@ fn run(
                     if request == Request::NewTab && configured {
                         actions.push(TabAction::New);
                     }
-                    let effect = toggle.request(Instant::now(), request, focused, token.is_some());
+                    let activates = token.is_some() && !platform.is_covered();
+                    let effect = toggle.request(Instant::now(), request, focused, activates);
                     match effect {
                         Effect::Map | Effect::Activate => {
                             platform.map();
