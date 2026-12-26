@@ -450,11 +450,7 @@ fn run(
     );
     let mut theme = settings.themes.pick(&desktop);
     let mut focused = false;
-    let mut controls = window.then(|| ControlsView::new(theme.tab_bar));
-    if let Some(controls) = &mut controls {
-        controls.set_layout(&desktop.button_layout);
-        controls.set_focus(focused);
-    }
+    let mut controls = window.then(|| window_controls(&theme, &desktop, focused));
     let mut titlebar = Strip::new(desktop.double_click);
     titlebar.set_drag_threshold(desktop.drag_threshold);
     let mut gestures = Gestures::of(&desktop);
@@ -473,14 +469,13 @@ fn run(
             move || waker.wake()
         },
     );
-    if let Some(controls) = &controls {
+    if window {
         let cell = fonts.cell(1.0)?;
         let panel = monitor.panel(window, settings.placement.edge);
         let (width, height) = padded((WINDOW_COLS * cell.width, WINDOW_ROWS * cell.height));
         let (wide, high) = panel_size(panel);
         platform.set_window_size(wide + width, TabBarView::height(1.0) + high + height);
-        let (min_width, min_height) = min_size(cell, controls.widths(1.0), panel);
-        platform.set_min_size(min_width, min_height);
+        limit_size(&platform, &mut fonts, controls.as_ref(), panel);
         if renderer.draws_translucent() {
             platform.set_margin(WINDOW_MARGIN, REACH);
             platform.set_corner_radius(WINDOW_RADIUS);
@@ -779,13 +774,11 @@ fn run(
                         if let Some(frame) = &mut frame {
                             frame.controls = controls.widths(frame.scale);
                         }
-                        if let Ok(cell) = fonts.cell(1.0) {
-                            let panel = monitor.panel(window, settings.placement.edge);
-                            let (min_width, min_height) =
-                                min_size(cell, controls.widths(1.0), panel);
-                            platform.set_min_size(min_width, min_height);
-                        }
                         pending = true;
+                    }
+                    if window {
+                        let panel = monitor.panel(window, settings.placement.edge);
+                        limit_size(&platform, &mut fonts, controls.as_ref(), panel);
                     }
                     if let Some(about) = &mut about {
                         about.set_double_click(desktop.double_click);
@@ -829,11 +822,9 @@ fn run(
                         log_font(fonts.spec(), "the terminal takes the desktop's new font");
                         resized = true;
                         pending = true;
-                        if let (Some(controls), Ok(cell)) = (&controls, fonts.cell(1.0)) {
+                        if window {
                             let panel = monitor.panel(window, settings.placement.edge);
-                            let (min_width, min_height) =
-                                min_size(cell, controls.widths(1.0), panel);
-                            platform.set_min_size(min_width, min_height);
+                            limit_size(&platform, &mut fonts, controls.as_ref(), panel);
                         }
                     }
                     let wanted = font::interface(&desktop, subpixel);
@@ -943,10 +934,8 @@ fn run(
                         frame.panel = panel;
                         resized = true;
                         pending = true;
-                        if let (Some(controls), Ok(cell)) = (&controls, fonts.cell(1.0)) {
-                            let (min_width, min_height) =
-                                min_size(cell, controls.widths(1.0), panel);
-                            platform.set_min_size(min_width, min_height);
+                        if window {
+                            limit_size(&platform, &mut fonts, controls.as_ref(), panel);
                         }
                     }
                     let restyled = read.themes != settings.themes || read.font != settings.font;
@@ -1321,10 +1310,8 @@ fn run(
                                 if let Some(frame) = &mut frame {
                                     frame.panel = panel;
                                 }
-                                if let (Some(controls), Ok(cell)) = (&controls, fonts.cell(1.0)) {
-                                    let (min_width, min_height) =
-                                        min_size(cell, controls.widths(1.0), panel);
-                                    platform.set_min_size(min_width, min_height);
+                                if window {
+                                    limit_size(&platform, &mut fonts, controls.as_ref(), panel);
                                 }
                                 resized = true;
                                 pending = true;
@@ -3415,6 +3402,26 @@ fn cleared(frame: Frame, background: Rgba) -> Scene<'static> {
         height,
         background: Rgba { a: 0, ..background },
         ..Scene::default()
+    }
+}
+
+fn window_controls(theme: &Theme, desktop: &Desktop, focused: bool) -> ControlsView {
+    let mut controls = ControlsView::new(theme.tab_bar);
+    controls.set_layout(&desktop.button_layout);
+    controls.set_focus(focused);
+    controls
+}
+
+fn limit_size(
+    platform: &Platform,
+    fonts: &mut Fonts,
+    controls: Option<&ControlsView>,
+    panel: Option<Panel>,
+) {
+    if let Ok(cell) = fonts.cell(1.0) {
+        let controls = controls.map_or((0, 0), |controls| controls.widths(1.0));
+        let (width, height) = min_size(cell, controls, panel);
+        platform.set_min_size(width, height);
     }
 }
 
