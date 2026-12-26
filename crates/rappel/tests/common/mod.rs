@@ -49,11 +49,26 @@ fn options(desktop: Desktop, monitors: u32) -> SessionOptions {
 // Starts a session of KWin with the given settings of rappel, which is dark
 // as in the sessions of GNOME Shell, or none where KWin is not installed.
 pub fn kwin_session(monitors: u32, placement: &str, root: &str) -> Option<Session> {
-    if !Desktop::Kwin.is_installed() {
-        eprintln!("skipped: kwin_wayland is not on the PATH");
+    dark_session(options(Desktop::Kwin, monitors), placement, root)
+}
+
+// Starts such a session of labwc, whose monitors have the one size that the
+// harness offers there.
+pub fn labwc_session(monitors: u32, placement: &str, root: &str) -> Option<Session> {
+    let options = SessionOptions {
+        height: 720,
+        ..options(Desktop::Labwc, monitors)
+    };
+    dark_session(options, placement, root)
+}
+
+fn dark_session(options: SessionOptions, placement: &str, root: &str) -> Option<Session> {
+    if !options.desktop.is_installed() {
+        let compositor = options.desktop.compositor();
+        eprintln!("skipped: {compositor} is not on the PATH");
         return None;
     }
-    let session = Session::start(options(Desktop::Kwin, monitors)).unwrap();
+    let session = Session::start(options).unwrap();
     configure(
         &session,
         &format!(
@@ -162,6 +177,21 @@ pub fn start_with(
     args: &[&str],
     vars: impl IntoIterator<Item = (&'static str, OsString)>,
 ) -> Client {
+    let mut rappel = launch(session, args, vars);
+    session
+        .wait_for("rappel to get the focus", |session| {
+            assert!(!rappel.has_exited(), "rappel exited");
+            focused(session, APP_ID)
+        })
+        .unwrap();
+    rappel
+}
+
+pub fn launch(
+    session: &mut Session,
+    args: &[&str],
+    vars: impl IntoIterator<Item = (&'static str, OsString)>,
+) -> Client {
     let env: Vec<(&'static str, OsString)> = vars
         .into_iter()
         .chain([("RAPPEL_LOG", "info".into())])
@@ -190,12 +220,6 @@ pub fn start_with(
             .unwrap();
         assert!(status.success(), "rappel show failed");
     }
-    session
-        .wait_for("rappel to get the focus", |session| {
-            assert!(!rappel.has_exited(), "rappel exited");
-            focused(session, APP_ID)
-        })
-        .unwrap();
     rappel
 }
 
@@ -242,6 +266,10 @@ pub fn work_area(session: &Session) -> [i32; 4] {
         Desktop::Gnome => "Main.layoutManager.getWorkAreaForMonitor(0)",
         Desktop::Kwin => {
             "workspace.clientArea(KWin.MaximizeArea, workspace.screens[0], workspace.currentDesktop)"
+        }
+        Desktop::Labwc => {
+            let frame = session.frame().unwrap();
+            return [0, 0, frame.width as i32, frame.height as i32];
         }
     };
     session
