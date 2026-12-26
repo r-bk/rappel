@@ -430,7 +430,8 @@ steps:
    feature, `RAPPEL_RASTER=freetype` has FreeType, the library GTK draws
    text with, do it instead (`FreeType` in `crates/rappel-text/src/ft.rs`),
    and `Raster` in `crates/rappel-text/src/raster.rs` holds whichever of the
-   two is in use (vision 10.2). Both hint as GNOME's `font-hinting` asks.
+   two is in use (vision 10.2). Both hint as GNOME's `font-hinting` asks,
+   and on KDE Plasma as fontconfig does.
    With its default, `slight`, they move the shapes a little so that
    horizontal edges fall on whole pixels (vision 10.1). Both can also shift
    a glyph by a quarter, a half or three quarters of a pixel, so a glyph
@@ -690,9 +691,12 @@ a glyph covers at least half, and empties the others (`render` in
 rappel follows GNOME's `font-antialiasing` setting, for the terminal and the
 interface text alike: `rgba` gives subpixel text in the order of
 `font-rgba-order`, `grayscale` gives grayscale and `none` gives none
-(vision 10.1). A GPU that cannot blend subpixel text (part 5) gets
-grayscale. A change of the font settings sets up the fonts again, lays out
-every row and resizes the grid.
+(vision 10.1). On KDE Plasma it takes the antialiasing, the subpixel order
+and the hinting of the font that fontconfig finds instead (`rendered` in
+`crates/rappel/src/font.rs`). A GPU that cannot blend subpixel text
+(part 5) gets grayscale. A change of the font settings sets up the fonts
+again, lays out every row and resizes the grid. New rules of fontconfig
+take a restart of rappel, since fontconfig reads them once.
 
 ## 4. The scene: a list of what to draw
 
