@@ -337,10 +337,11 @@ in a commit of its own.
 ## Limits
 
 - A system with a glibc older than Ubuntu 26.04's cannot run the binary.
-- The install is checked on Ubuntu 26.04 with GNOME and on Kubuntu 26.04
-  alone. Ubuntu 26.10 and Fedora, with GNOME 50 or Plasma 6.6, pass the
-  check of the system and are expected to carry the same libraries,
-  unchecked. Other desktops are refused until they are supported.
+- The install is checked on Ubuntu 26.04 with GNOME, on Kubuntu 26.04 and
+  on Fedora 45 Workstation alone. Ubuntu 26.10 and the other editions and
+  releases of Fedora, with GNOME 50 or Plasma 6.6, pass the check of the
+  system and are expected to carry the same libraries, unchecked. Other
+  desktops are refused until they are supported.
 - No archive for aarch64.
 - The line needs `wget` or `curl`.
 - A new release arrives only when the user runs the line again, and
@@ -393,6 +394,10 @@ On a fresh Ubuntu 26.04 with GNOME, in a new account without `sudo`:
 - on Kubuntu 26.04 the line installs rappel too (`docs/plans/kde.md`), and
   in the session of another desktop, such as Sway, it names what is missing
   and writes nothing;
+- on Fedora 45 Workstation both lines of `README.md` install rappel, the
+  hotkey works after GNOME asks once to add it, and after a reboot rappel
+  starts by itself with its tabs. Seen with 0.25.0 in a virtual machine
+  without a GPU, where SELinux denied rappel nothing;
 - `rappel uninstall` removes every file that the install wrote, and
   nothing of rappel starts at the next login.
 
