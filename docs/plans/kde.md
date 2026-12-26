@@ -1,7 +1,6 @@
 # M12 KDE: rappel on Kubuntu as on Ubuntu
 
-Status: done, but for two checks by hand: the install of a release on
-Kubuntu, which needs a release with step 7, and the sound of the bell
+Status: done, but for one check by hand, the sound of the bell
 ([To verify by hand](#to-verify-by-hand)).
 
 ## Why
@@ -548,8 +547,10 @@ of the session:
   the system tray without a new login. Seen in the virtual machine, as
   were an install over ssh with `--unattended`, one over a running rappel,
   and `rappel uninstall`.
-- The line of `README.md` that fetches `install.sh` installs a release.
-  Needs a release with step 7.
+- The lines of `README.md` that fetch `install.sh`, one with curl and one
+  with wget, install a release. Seen with 0.25.0 on a system without
+  rappel, with curl in Konsole and with wget where curl was missing, and
+  over an install, with wget in rappel.
 - After login, rappel runs, its icon shows in the system tray, and the
   hotkey works. Seen after step 5.
 - The first start asks to confirm the hotkey; after a restart of rappel
@@ -586,4 +587,4 @@ of the session:
 - [x] Plasma's settings
 - [x] The frame from KWin
 - [x] Docs and the changelog
-- [ ] Checked by hand: the install of a release and the bell are left
+- [ ] Checked by hand: the bell is left
