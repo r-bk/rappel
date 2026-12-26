@@ -1550,7 +1550,9 @@ does on Wayland: through the Settings portal, with `ReadAll` and the
   `app-io.rbk.rappel.service`, starts rappel hidden with the session
   (`rappel run`), so the first toggle is instant and the hotkey works. It
   starts rappel again after a crash and after `rappel restart`, and D-Bus
-  activation starts the same unit. rappel has no XDG autostart file.
+  activation starts the same unit. The session of Budgie does not activate
+  `graphical-session.target`, which wants the unit, so there an XDG
+  autostart entry starts it (`docs/plans/budgie.md`).
 - **Session.** The open tabs, each with a random id that it keeps through
   moves and restarts, its place, the name that the user gave it, its
   splits and its focused pane, and for each of its panes the directory
@@ -1594,6 +1596,7 @@ does on Wayland: through the Settings portal, with `ReadAll` and the
     it replaces is not newer, then installs the binary that runs it into
     the user's home, with its desktop file, D-Bus service file, user
     unit, icons and the completion script of the shell that runs it,
+    and, in a session of Budgie, an entry that starts the unit there,
     creates the directory of `config.kdl` (15), and starts its unit when
     the unit is not active (M14)
   - `rappel uninstall` removes the hooks of Claude Code and what the

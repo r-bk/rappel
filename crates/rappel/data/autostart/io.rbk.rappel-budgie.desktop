@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=rappel
+Comment=GPU-accelerated drop-down terminal
+Exec=systemctl --user start app-io.rbk.rappel.service
+Icon=io.rbk.rappel
+OnlyShowIn=Budgie;

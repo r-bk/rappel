@@ -17,6 +17,7 @@ use crate::{args, busy::SHELLS, claude, errors::CommandError, version::VERSION};
 const DESKTOP: &str = include_str!("../data/io.rbk.rappel.desktop");
 const SERVICE: &str = include_str!("../data/dbus-1/io.rbk.rappel.service");
 const UNIT: &str = include_str!("../data/systemd/app-io.rbk.rappel.service");
+const AUTOSTART: &str = include_str!("../data/autostart/io.rbk.rappel-budgie.desktop");
 const APP_ICON: &str = include_str!("../data/icons/io.rbk.rappel.svg");
 const SYMBOLIC_ICON: &str = include_str!("../data/icons/io.rbk.rappel-symbolic.svg");
 const UNIT_NAME: &str = "app-io.rbk.rappel.service";
@@ -46,6 +47,13 @@ const PLASMA: Desktop = Desktop {
     prefix: "kwin ",
     min: "6.6",
 };
+const BUDGIE: Desktop = Desktop {
+    session: "Budgie",
+    title: "Budgie",
+    program: "budgie-desktop",
+    prefix: "budgie-desktop ",
+    min: "10.10",
+};
 const X11: &str = "x11";
 const WAYLAND: &str = "wayland";
 
@@ -66,6 +74,7 @@ struct File {
 #[derive(Debug, PartialEq)]
 struct Places {
     data: PathBuf,
+    config: PathBuf,
     bin: PathBuf,
     bash: PathBuf,
 }
@@ -130,8 +139,9 @@ pub fn install(allow_downgrade: bool, unattended: bool) -> Result<(), CommandErr
     let new_bin = !places.bin.is_dir();
     let services = places.data.join(SERVICES);
     let new_services = !services.is_dir();
+    let budgie = BUDGIE.serves(system.desktop.as_deref().unwrap_or_default());
     systemctl(&["daemon-reload"])?;
-    write(&places, &own, shell, |path| {
+    write(&places, &own, shell, budgie, |path| {
         let _ = crate::print(&format!("installed {}\n", path.display()));
     })?;
     if let Some(dir) = rappel_config::path().as_deref().and_then(Path::parent) {
@@ -279,6 +289,7 @@ impl Places {
     fn from_env() -> Result<Places, CommandError<'static>> {
         Places::new(
             env::var_os("XDG_DATA_HOME"),
+            env::var_os("XDG_CONFIG_HOME"),
             env::var_os("HOME"),
             env::var_os("BASH_COMPLETION_USER_DIR"),
         )
@@ -286,21 +297,25 @@ impl Places {
 
     fn new(
         xdg_data_home: Option<OsString>,
+        xdg_config_home: Option<OsString>,
         home: Option<OsString>,
         bash_dirs: Option<OsString>,
     ) -> Result<Places, CommandError<'static>> {
         let Some(home) = home.map(PathBuf::from).filter(|home| home.is_absolute()) else {
             return CommandError::NoHome.into();
         };
-        let data = xdg_data_home
-            .map(PathBuf::from)
-            .filter(|dir| dir.is_absolute())
-            .unwrap_or_else(|| home.join(".local/share"));
+        let base = |dir: Option<OsString>, default| {
+            dir.map(PathBuf::from)
+                .filter(|dir| dir.is_absolute())
+                .unwrap_or_else(|| home.join(default))
+        };
+        let data = base(xdg_data_home, ".local/share");
         let bash = bash_dirs
             .and_then(|dirs| env::split_paths(&dirs).next())
             .filter(|dir| dir.is_absolute())
             .unwrap_or_else(|| data.join("bash-completion"));
         Ok(Places {
+            config: base(xdg_config_home, ".config"),
             bin: home.join(".local/bin"),
             data,
             bash,
@@ -313,6 +328,10 @@ impl Places {
 
     fn unit(&self) -> PathBuf {
         self.data.join("systemd/user").join(UNIT_NAME)
+    }
+
+    fn autostart(&self) -> PathBuf {
+        self.config.join("autostart/io.rbk.rappel-budgie.desktop")
     }
 
     fn icons(&self) -> PathBuf {
@@ -368,6 +387,7 @@ impl Places {
     fn installed(&self) -> Vec<PathBuf> {
         let mut paths = vec![self.binary()];
         paths.extend(self.files().into_iter().map(|file| file.dest));
+        paths.push(self.autostart());
         paths.extend(self.scripts().into_iter().map(|(_, dest)| dest));
         paths.extend(DOCS.iter().map(|name| self.docs().join(name)));
         paths
@@ -654,6 +674,7 @@ fn write(
     places: &Places,
     own: &Path,
     shell: Option<Shell>,
+    budgie: bool,
     mut done: impl FnMut(&Path),
 ) -> Result<Vec<PathBuf>, CommandError<'static>> {
     let binary = places.binary();
@@ -669,6 +690,10 @@ fn write(
             (file.dest, text)
         })
         .collect();
+    let autostart = places.autostart();
+    if budgie || autostart.is_file() {
+        texts.push((autostart, AUTOSTART.to_owned()));
+    }
     texts.extend(
         places
             .scripts()
@@ -848,7 +873,7 @@ mod tests {
     }
 
     fn places(home: &Path) -> Places {
-        Places::new(None, Some(home.into()), None).unwrap()
+        Places::new(None, None, Some(home.into()), None).unwrap()
     }
 
     fn set_old_time(dir: &Path) {
@@ -876,8 +901,9 @@ mod tests {
 
     // Exercises the directories that rappel install writes to.
     // Simulates the XDG base directory rules: XDG_DATA_HOME when it is an
-    // absolute path and ~/.local/share otherwise, ~/.local/bin for the
-    // binary, and the defaults of bash-completion with a
+    // absolute path and ~/.local/share otherwise, XDG_CONFIG_HOME and
+    // ~/.config in the same way, ~/.local/bin for the binary, and the
+    // defaults of bash-completion with a
     // BASH_COMPLETION_USER_DIR of one directory, of two, empty and
     // relative.
     #[test]
@@ -885,6 +911,7 @@ mod tests {
         let found = |data: Option<&str>, home: Option<&str>, bash: Option<&str>| {
             Places::new(
                 data.map(OsString::from),
+                None,
                 home.map(OsString::from),
                 bash.map(OsString::from),
             )
@@ -895,6 +922,7 @@ mod tests {
             places,
             Places {
                 data: PathBuf::from("/data"),
+                config: PathBuf::from("/home/u/.config"),
                 bin: PathBuf::from("/home/u/.local/bin"),
                 bash: PathBuf::from("/data/bash-completion"),
             }
@@ -904,6 +932,15 @@ mod tests {
             let places = found(data, Some("/home/u"), None).unwrap();
             assert_eq!(places.data, Path::new("/home/u/.local/share"));
         }
+        // XDG_CONFIG_HOME follows the same rule.
+        let config = |dir: &str| {
+            let home = Some("/home/u".into());
+            Places::new(None, Some(dir.into()), home, None)
+                .unwrap()
+                .config
+        };
+        assert_eq!(config("/c"), Path::new("/c"));
+        assert_eq!(config("c"), Path::new("/home/u/.config"));
         // The first directory of BASH_COMPLETION_USER_DIR takes the place
         // of the default, and an empty or a relative one keeps it.
         let bash = |dirs| found(None, Some("/home/u"), Some(dirs)).unwrap().bash;
@@ -1172,7 +1209,7 @@ mod tests {
         // The copy comes first, then the files of the data directory, the
         // script of bash, and the documents.
         let mut printed = Vec::new();
-        let installed = write(&places, &own, Some(Shell::Bash), |path| {
+        let installed = write(&places, &own, Some(Shell::Bash), false, |path| {
             printed.push(path.to_path_buf())
         })
         .unwrap();
@@ -1232,7 +1269,7 @@ mod tests {
         // Shell read long ago.
         set_old_time(&places.icons());
         fs::write(&installed[6], "old").unwrap();
-        let again = write(&places, &binary, None, |_| {}).unwrap();
+        let again = write(&places, &binary, None, false, |_| {}).unwrap();
         assert_eq!(again, installed[1..7]);
         assert_eq!(fs::read_to_string(&installed[6]).unwrap(), script);
         assert_eq!(fs::read_dir(&places.bin).unwrap().count(), 1);
@@ -1240,7 +1277,7 @@ mod tests {
         // A link to the build in the place of the binary becomes a copy.
         fs::remove_file(&binary).unwrap();
         std::os::unix::fs::symlink(&own, &binary).unwrap();
-        write(&places, &own, None, |_| {}).unwrap();
+        write(&places, &own, None, false, |_| {}).unwrap();
         assert!(fs::symlink_metadata(&binary).unwrap().is_file());
         assert_eq!(fs::read(&binary).unwrap(), b"release");
         fs::remove_dir_all(&dir).unwrap();
@@ -1277,17 +1314,56 @@ mod tests {
         assert_eq!(program_of("/home/u%f/.local/bin/rappel"), None);
     }
 
+    // Exercises the entry that starts rappel in a session of Budgie.
+    // Simulates a user who added rappel to the programs that start with the
+    // session, for which Budgie copies the desktop file of rappel; then an
+    // install from another desktop, one from Budgie, an upgrade from the
+    // other desktop, and an uninstall.
+    #[test]
+    fn starts_with_the_session_of_budgie() {
+        let dir = scratch("autostart");
+        let places = places(&dir.join("home"));
+        let own = dir.join("rappel");
+        fs::write(&own, "release").unwrap();
+        let autostart = dir.join("home/.config/autostart");
+        let entry = autostart.join("io.rbk.rappel-budgie.desktop");
+        let copied = autostart.join("io.rbk.rappel.desktop");
+        fs::create_dir_all(&autostart).unwrap();
+        fs::write(&copied, "copied").unwrap();
+        // From another desktop there is no entry.
+        write(&places, &own, None, false, |_| {}).unwrap();
+        assert!(!entry.exists());
+        // From Budgie the entry starts the unit that the install wrote, and
+        // no other desktop takes it.
+        let installed = write(&places, &own, None, true, |_| {}).unwrap();
+        assert!(installed.contains(&entry));
+        let text = fs::read_to_string(&entry).unwrap();
+        let start = format!("Exec=systemctl --user start {UNIT_NAME}");
+        assert!(text.lines().any(|line| line == start), "{text}");
+        assert!(text.lines().any(|line| line == "OnlyShowIn=Budgie;"));
+        // An entry that is there is brought up to date.
+        fs::write(&entry, "old").unwrap();
+        write(&places, &own, None, false, |_| {}).unwrap();
+        assert_eq!(fs::read_to_string(&entry).unwrap(), text);
+        // The entry goes with the uninstall, and the one of the user stays
+        // as it was.
+        let removed = remove(&places, places.found(), |_| {}).unwrap();
+        assert!(removed.contains(&entry) && !entry.exists());
+        assert_eq!(fs::read(&copied).unwrap(), b"copied");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
     fn program_of(path: &str) -> Option<&str> {
         program(Path::new(path)).ok()
     }
 
     // Exercises the files that rappel uninstall removes.
-    // Simulates an install from fish into a temporary home that holds a
-    // file of another app, removed twice, as a second uninstall does; then
-    // a desktop file alone, as an older install left it, and the script of
-    // bash alone, as an install from bash left it. Removing the icons
-    // updates the modification time of the theme's directory, and removing
-    // other files leaves it alone.
+    // Simulates an install from fish on Budgie into a temporary home that
+    // holds a file of another app, removed twice, as a second uninstall
+    // does; then a desktop file alone, as an older install left it, and the
+    // script of bash alone, as an install from bash left it. Removing the
+    // icons updates the modification time of the theme's directory, and
+    // removing other files leaves it alone.
     #[test]
     fn removes_every_installed_file_and_nothing_else() {
         let dir = scratch("remove");
@@ -1298,7 +1374,7 @@ mod tests {
         fs::write(&own, "release").unwrap();
         fs::write(unpacked.join("LICENSE-APACHE"), "apache").unwrap();
         // An install, next to the desktop file of another app.
-        let installed = write(&places, &own, Some(Shell::Fish), |_| {}).unwrap();
+        let installed = write(&places, &own, Some(Shell::Fish), true, |_| {}).unwrap();
         let other = places.data.join("applications/other.desktop");
         fs::write(&other, "").unwrap();
         set_old_time(&places.icons());

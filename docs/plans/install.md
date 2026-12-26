@@ -116,14 +116,16 @@ carries a script that fetches it.
      with the program pointing at that copy: the desktop file, the D-Bus
      service file, the systemd user unit, the two icons, and the
      completion script of the shell that runs the command when that is
-     bash or fish, and of the other when an earlier install left it. The
-     files are built into the binary. It copies the documents that lie
-     next to the binary, as in the archive of step 3, to `doc/rappel` of
-     the data directory: `LICENSE-MIT`, `LICENSE-APACHE`,
-     `THIRD_PARTY_NOTICES.md` and `THIRD_PARTY_LICENSES.md`. It writes
-     each file beside its place, under its name with a dot before it and
-     `.install` after it, and renames it over the old one. It updates the
-     time of the icon theme's directory.
+     bash or fish, and of the other when an earlier install left it.
+     In a session of Budgie it also writes an autostart entry
+     (`docs/plans/budgie.md`). The files are built into the binary. It
+     copies the documents that lie next to the binary, as in the archive
+     of step 3, to `doc/rappel` of the data directory: `LICENSE-MIT`,
+     `LICENSE-APACHE`, `THIRD_PARTY_NOTICES.md` and
+     `THIRD_PARTY_LICENSES.md`. It writes each file beside its place,
+     under its name with a dot before it and `.install` after it, and
+     renames it over the old one. It updates the time of the icon
+     theme's directory.
    - It creates the directory of `config.kdl` when it is missing,
      `~/.config/rappel` or `rappel` in `XDG_CONFIG_HOME`, with mode 0700,
      as the XDG base directory spec asks
