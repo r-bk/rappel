@@ -780,7 +780,11 @@ which Mutter 50 serves in version 1 and Mutter 51 in version 2
    For a keyboard layout IBus runs its simple engine, which adds nothing
    to the dead keys and compose that rappel does itself (part 5)
    ([ibusenginesimple.c](https://github.com/ibus/ibus/blob/1.5.34/src/ibusenginesimple.c#L208-L210)).
-   `input-method #true` and `#false` decide whatever the sources are.
+   On KDE Plasma `"auto"` follows KWin instead, which starts the input
+   method that System Settings names on its Virtual Keyboard page. The
+   portal says whether it names one
+   ([settings.cpp](https://invent.kde.org/plasma/xdg-desktop-portal-kde/-/blob/v6.6.7/src/settings.cpp#L49-L125)).
+   `input-method #true` and `#false` decide whatever the desktop says.
 2. **GNOME Shell asks IBus about each key.** From then on it gives every
    key to IBus first, and waits for the answer
    ([inputMethod.js](https://gitlab.gnome.org/GNOME/gnome-shell/-/blob/51.0/js/misc/inputMethod.js#L404-L433)).

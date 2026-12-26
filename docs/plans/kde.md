@@ -2,8 +2,8 @@
 
 Status: in progress. rappel ran on Kubuntu as it is
 ([What step 1 found](#what-step-1-found)), the harness runs KWin, the band
-is in a layer surface, `rappel install` accepts Plasma, and Plasma's
-settings are next.
+is in a layer surface, `rappel install` accepts Plasma, and rappel follows
+Plasma's settings. The frame from KWin is next.
 
 ## Why
 
@@ -35,7 +35,9 @@ v6.6.7, where none of these facts changed:
   ([source][gtk-config]).
 
 They were read before anything was run on KWin. Step 1 checked what this
-plan expects ([What step 1 found](#what-step-1-found)).
+plan expects ([What step 1 found](#what-step-1-found)), and step 4 found
+that Plasma's settings reach rappel in another way than the plan first said
+([What step 4 found](#what-step-4-found)).
 
 [kwin]: https://invent.kde.org/plasma/kwin/-/tree/v6.6.4
 [portal-kde]: https://invent.kde.org/plasma/xdg-desktop-portal-kde/-/tree/v6.6.4
@@ -120,8 +122,8 @@ ext-background-effect (8.1).
 - Settings ([settings.cpp][pk-settings]):
   - `org.freedesktop.appearance` gives `color-scheme`, `accent-color`
     and `reduced-motion`, but no `contrast`.
-  - There is no `org.gnome.*` namespace, so every other setting keeps
-    GNOME's default on KDE today.
+  - The portal of KDE has no `org.gnome.*` namespace. The one of GTK
+    serves them next to it ([What step 4 found](#what-step-4-found)).
   - `org.kde.kdeglobals.<group>` gives every key set in Plasma's
     `kdeglobals`, as a string, with no defaults. `SettingChanged` comes
     for five of them: General/font, General/ColorScheme, KDE/widgetStyle,
@@ -129,8 +131,11 @@ ext-background-effect (8.1).
     ([settings.cpp][pk-kdeglobals]).
   - The portal answers from its copy of `kdeglobals`, which it reads again
     only on the `notifyChange` signal of `org.kde.KGlobalSettings`
-    ([L364][pk-notify], [L423][pk-reparse]). Which writers of
-    `kdeglobals` send it is not checked.
+    ([L364][pk-notify], [L423][pk-reparse]).
+  - `org.kde.VirtualKeyboard` gives `available`, which is true when KWin
+    has an input method to start
+    ([settings.cpp][pk-keyboard], [inputmethod.cpp][kwin-method]), and
+    signals its changes.
 - Notifications: a click on the default action calls `Activate` of
   `org.freedesktop.Application` with an activation token and emits
   `ActionInvoked` ([notification.cpp][pk-notification]), as on GNOME, so
@@ -151,6 +156,8 @@ ext-background-effect (8.1).
 [pk-kdeglobals]: https://invent.kde.org/plasma/xdg-desktop-portal-kde/-/blob/v6.6.4/src/settings.cpp#L379-L470
 [pk-notify]: https://invent.kde.org/plasma/xdg-desktop-portal-kde/-/blob/v6.6.4/src/settings.cpp#L364
 [pk-reparse]: https://invent.kde.org/plasma/xdg-desktop-portal-kde/-/blob/v6.6.4/src/settings.cpp#L423
+[pk-keyboard]: https://invent.kde.org/plasma/xdg-desktop-portal-kde/-/blob/v6.6.7/src/settings.cpp#L49-L125
+[kwin-method]: https://invent.kde.org/plasma/kwin/-/blob/v6.6.7/src/inputmethod.cpp#L1076-L1079
 [pk-notification]: https://invent.kde.org/plasma/xdg-desktop-portal-kde/-/blob/v6.6.4/src/notification.cpp#L100-L115
 [kde-6312]: https://invent.kde.org/plasma/plasma-workspace/-/merge_requests/6312
 [kde-sni]: https://invent.kde.org/plasma/plasma-workspace/-/blob/v6.6.4/applets/systemtray/statusnotifieritemsource.cpp#L545-L548
@@ -162,9 +169,10 @@ ext-background-effect (8.1).
 | --------------------- | -------------------------------------------------------------- | ----------------- | ---------------------------------------- |
 | interface font        | `kdeglobals` General/font                                      | Noto Sans 10      | [configvalueprovider.cpp][gc-fonts]      |
 | monospace font        | `kdeglobals` General/fixed                                     | Hack 10           | [configvalueprovider.cpp][gc-fonts]      |
-| antialiasing          | `kdeglobals` General/XftAntialias                              | not checked       | [fontsaasettings.cpp][ws-save]           |
-| subpixel order        | `kdeglobals` General/XftSubPixel                               | not checked       | [fontsaasettings.cpp][ws-save]           |
-| hinting               | `kdeglobals` General/XftHintStyle                              | not checked       | [fontsaasettings.cpp][ws-save]           |
+| antialiasing          | the rules of fontconfig                                        | what they say     | [qfontconfigdatabase.cpp][qt-antialias]  |
+| subpixel order        | the rules of fontconfig                                        | what they say     | [qfontconfigdatabase.cpp][qt-subpixel]   |
+| hinting               | the rules of fontconfig                                        | what they say     | [qfontconfigdatabase.cpp][qt-hint]       |
+| input method          | `kwinrc` Wayland/InputMethod                                   | none              | [inputmethod.cpp][kwin-method]           |
 | animations            | `kdeglobals` KDE/AnimationDurationFactor, 0 is off             | 1.0               | [configvalueprovider.cpp][gc-animations] |
 | double click          | `kdeglobals` KDE/DoubleClickInterval, in ms                    | 400               | [configvalueprovider.cpp][gc-animations] |
 | cursor blink          | `kdeglobals` KDE/CursorBlinkRate, in ms, 0 is off              | 1000              | [configvalueprovider.cpp][gc-animations] |
@@ -173,24 +181,25 @@ ext-background-effect (8.1).
 
 - The values when missing are those kde-gtk-config takes. The portal
   serves neither `kcminputrc` nor `kwinrc`.
-- The Defaults button of Plasma's font settings sets antialiasing on,
-  rgb and slight ([fontsaasettings.cpp][ws-defaults]), but with nothing
-  set those settings read no subpixel order and no hinting
-  ([fontsaasettings.cpp][ws-load]). What Plasma and Kubuntu draw with the
-  keys missing is left to step 1.
-- Kubuntu may change Plasma's defaults; that is not checked.
-- The GNOME settings that rappel reads and that have no row here keep
-  GNOME's defaults: `text-scaling-factor`, `cursor-blink-timeout`,
-  `gtk-enable-primary-paste`, `drag-threshold`, the three titlebar
-  actions and the input sources (vision 14).
+- Plasma's font settings write the antialiasing, the subpixel order and the
+  hinting twice: as rules of fontconfig in the user's `fonts.conf`, and as
+  the keys `XftAntialias`, `XftSubPixel` and `XftHintStyle` of
+  `kdeglobals` ([fontsaasettings.cpp][ws-save]). On KDE, Qt takes those of
+  the match of fontconfig before those of the keys
+  ([qfontconfigdatabase.cpp][qt-prefer]).
+- These settings that rappel reads have no source in Plasma and keep
+  GNOME's defaults: `cursor-blink-timeout`, `gtk-enable-primary-paste`,
+  `drag-threshold` and the three titlebar actions (vision 14).
 
 [gc-fonts]: https://invent.kde.org/plasma/kde-gtk-config/-/blob/v6.6.4/kded/configvalueprovider.cpp#L43-L61
 [gc-animations]: https://invent.kde.org/plasma/kde-gtk-config/-/blob/v6.6.4/kded/configvalueprovider.cpp#L258-L278
 [gc-cursor]: https://invent.kde.org/plasma/kde-gtk-config/-/blob/v6.6.4/kded/configvalueprovider.cpp#L134-L155
 [gc-buttons]: https://invent.kde.org/plasma/kde-gtk-config/-/blob/v6.6.4/kded/configvalueprovider.cpp#L249
-[ws-defaults]: https://invent.kde.org/plasma/plasma-workspace/-/blob/v6.6.4/kcms/fonts/fontsaasettings.cpp#L32-L45
 [ws-save]: https://invent.kde.org/plasma/plasma-workspace/-/blob/v6.6.4/kcms/fonts/fontsaasettings.cpp#L170-L189
-[ws-load]: https://invent.kde.org/plasma/plasma-workspace/-/blob/v6.6.4/kcms/fonts/fontsaasettings.cpp#L215-L219
+[qt-hint]: https://github.com/qt/qtbase/blob/v6.10.2/src/gui/text/unix/qfontconfigdatabase.cpp#L692-L733
+[qt-subpixel]: https://github.com/qt/qtbase/blob/v6.10.2/src/gui/text/unix/qfontconfigdatabase.cpp#L735-L770
+[qt-prefer]: https://github.com/qt/qtbase/blob/v6.10.2/src/gui/text/unix/qfontconfigdatabase.cpp#L1021-L1032
+[qt-antialias]: https://github.com/qt/qtbase/blob/v6.10.2/src/gui/text/unix/qfontconfigdatabase.cpp#L1137-L1149
 
 ## What Kubuntu 26.04 would show today
 
@@ -207,7 +216,8 @@ Expected from the sources, before step 1 ran it:
   ([xdgshellwindow.cpp][kwin-csd]).
 - The font is GNOME's default, Adwaita Mono 11, which fontconfig
   replaces with another monospace font where it is not installed, not
-  with Plasma's. Text is grayscale.
+  with Plasma's. Text is grayscale. Step 4 found that Kubuntu gives rappel
+  Plasma's fonts already.
 - No blur, and no high contrast.
 - At a scale that Mutter does not offer, such as 115%, the band moves and
   shrinks by up to 19 logical pixels: 138/120 has a denominator of 20
@@ -262,10 +272,53 @@ dead keys:
   ISO 8859-1 for it and cannot read that. Konsole loses them too, and
   with `en_US.UTF-8` they work in rappel, so M12 leaves this alone.
 
-Not checked yet: an input method, what text Plasma draws with the Xft
-keys missing, and a change of the accent.
-
 [ki-style]: https://invent.kde.org/frameworks/kiconthemes/-/blob/v6.24.0/src/kiconloader.cpp#L691
+
+## What step 4 found
+
+Step 4 ran rappel 0.24.0 with step 7 on 2026-12-26, before it changed any
+code. Rappel had most of Plasma's settings already:
+
+- Kubuntu installs the portal of GTK next to that of KDE
+  ([kubuntu-desktop][kubuntu-meta]), and Plasma names both for the settings
+  ([kde-portals.conf][ws-portals]), so the `org.gnome.*` namespaces are
+  there.
+- kde-gtk-config writes Plasma's settings into the GNOME settings that the
+  portal of GTK reads: the fonts, the text scale, the animations, the
+  double click, the blink of the cursor and the window buttons
+  ([gtkconfig.cpp][gc-config]). It writes them at the login and when they
+  change.
+- So rappel drew its text in Hack 10 and its tabs in Noto Sans 10, and
+  followed a change of the fonts, the animations, the double click and the
+  blink live.
+- A writer that sends no signal, such as `kwriteconfig6` without
+  `--notify`, changes nothing in rappel, nor in Plasma's own apps.
+- `plasma-apply-colorscheme --accent-color` signals the change before it
+  writes the colors, so the portal gives rappel the accent from before it.
+  A change on the Colors page of System Settings applies live.
+
+Three things were missing:
+
+- **The antialiasing, the subpixel order and the hinting.** kde-gtk-config
+  writes none of them. Kubuntu sets subpixel text in the order RGB with
+  slight hinting, in its [`kdeglobals`][kubuntu-settings] and in its
+  [rules of fontconfig][fontconfig-files], and Konsole draws that, while
+  rappel drew grayscale.
+  - The keys of `kdeglobals` are no source for them. System Settings wrote
+    a new subpixel order into `fonts.conf` at once and into `kdeglobals`
+    only when it closed, and the portal gave the old value even then.
+  - A Konsole that runs keeps its rendering when the rules change. Only a
+    new one takes the new rules.
+- **The input method.** `input-method "auto"` looked at the input sources
+  of GNOME, which are empty on Plasma, so no input method ever got a key.
+- **The color of the icon** in the system tray
+  ([What step 1 found](#what-step-1-found)).
+
+[kubuntu-meta]: https://packages.ubuntu.com/resolute/kubuntu-desktop
+[ws-portals]: https://invent.kde.org/plasma/plasma-workspace/-/blob/v6.6.7/portal-configuration/kde-portals.conf
+[gc-config]: https://invent.kde.org/plasma/kde-gtk-config/-/blob/v6.6.4/kded/gtkconfig.cpp#L101-L309
+[kubuntu-settings]: https://launchpad.net/ubuntu/resolute/+source/kubuntu-settings
+[fontconfig-files]: https://packages.ubuntu.com/resolute/all/fontconfig-config/filelist
 
 ## What
 
@@ -325,26 +378,21 @@ Seven steps, each a pull request of its own unless it says otherwise.
      lives as long as the process still holds.
    - The bindings come with smithay-client-toolkit, through
      `wayland-protocols-wlr`, MIT, already in `Cargo.lock`.
-4. **Plasma's settings.** Read `org.kde.kdeglobals` next to the GNOME
-   namespaces, by the table above.
-   - A font, the animations, the double click or the cursor blink that
-     Plasma leaves unset takes the value of the table on KDE, not GNOME's.
-     Unset antialiasing, subpixel order and hinting take what Plasma
-     draws, which step 1 left unchecked.
-   - The fonts are strings of `QFont::toString`, such as
-     `Hack,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1`, which start with the
-     family and the size in points ([QFont][qfont]).
-   - The portal signals five keys only, so rappel also watches
-     `kdeglobals` with its `Watch` and calls `ReadAll` when the file
-     changes. Step 4 first checks that `ReadAll` then gives the new value
-     of each key. Where it does not, because the portal did not read the
-     file again, rappel reads `kdeglobals` itself.
-   - The cursor theme, the cursor size and the window buttons keep their
-     defaults: rappel takes the pointer from cursor-shape, and step 5
-     leaves the buttons to KWin.
+4. **Plasma's settings.** rappel takes on Plasma what the portals do not
+   give it already ([What step 4 found](#what-step-4-found)). It knows
+   Plasma by the namespace `org.kde.VirtualKeyboard`, which only KDE's
+   portal has.
+   - The terminal and the interface draw with the antialiasing, the
+     subpixel order and the hinting of the match of fontconfig for their
+     font. A match without a subpixel order draws grayscale, and one
+     without a hint style takes the one of GNOME's `font-hinting`.
+   - New rules take effect only once rappel starts again, since fontconfig
+     reads them once. A Konsole that runs keeps its rendering too.
+   - `input-method "auto"` follows `available` of
+     `org.kde.VirtualKeyboard`, live, instead of the input sources.
    - The symbolic icon gets the style element that Plasma colors icons
-     through ([What step 1 found](#what-step-1-found)). How GNOME's tray
-     then draws it is not checked.
+     through ([What step 1 found](#what-step-1-found)). GNOME Shell draws
+     it as before.
 5. **The frame from KWin (vision 8.7).** Where the compositor offers
    xdg-decoration, window mode and the About window ask for a frame
    drawn by the compositor, and rappel leaves out its own. Optional for
@@ -366,26 +414,26 @@ COSMIC and niri (21 Later).
 [layer-spec]: https://wayland.app/protocols/wlr-layer-shell-unstable-v1#zwlr_layer_surface_v1
 [kwin-skip]: https://invent.kde.org/plasma/kwin/-/blob/v6.6.4/src/layershellv1window.cpp#L49-L51
 [kwin-auto]: https://invent.kde.org/plasma/kwin/-/blob/v6.6.4/src/layershellv1integration.cpp#L42
-[qfont]: https://doc.qt.io/qt-6/qfont.html#toString
 
 ## Decisions and their reasons
 
-| Decision                                       | Reason                                                                                                                                                                                                                                                                                                                                     |
-| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Kubuntu 26.04 and Plasma 6.6 as the target     | The maintainer wants rappel on Kubuntu as on Ubuntu, and Ubuntu's target is 26.04 LTS (vision 4)                                                                                                                                                                                                                                           |
-| Test in a virtual machine before the code      | The maintainer chose it. Each step changes how rappel behaves on KWin, which the GNOME harness cannot show                                                                                                                                                                                                                                 |
-| QEMU in a container for the virtual machine    | The host then needs no QEMU of its own, and QEMU takes keys and clicks from a program ([input-send-event][qemu-input])                                                                                                                                                                                                                     |
-| Software drawing in the virtual machine        | Through [Venus][venus], which gives the guest the GPU of the host, the text of rappel came out corrupted, while software drew it right in the same machine. The cause is not known                                                                                                                                                         |
-| EIS rather than fake input in the harness      | Both reach KWin without a dialog. The fake input protocol has no wheel steps ([fakeinputbackend.cpp][kwin-fake]), and its description, from which bindings are generated, is LGPL ([fake-input.xml][kwin-fake-xml]), which the dependency policy rules out. The [reis](https://crates.io/crates/reis) crate speaks EIS and is MIT-licensed |
-| A virtual GPU for KWin in the CI               | KWin takes screenshots only with OpenGL ([screenshot.cpp][kwin-shot-gl]), which it uses only with a DRM device ([virtual_backend.cpp][kwin-virtual]), and a runner has none, so the workflow loads vgem                                                                                                                                    |
-| A layer surface as the parent, not as the band | A layer surface hides by a null buffer, and a new one needs a surface without a buffer ([wlr-layer-shell][layer-spec]), while Mesa's swapchain owns the band's buffers                                                                                                                                                                     |
-| The parent anchored to all four edges          | Its configure gives the area that the placement of 8.3 lays the band out in, and KWin focuses such a surface without a token also above Low ([activation.cpp][kwin-overlay])                                                                                                                                                               |
-| A new parent on each show                      | The hotkey brings no token on KDE, and KWin focuses a layer surface when it maps ([workspace.cpp][kwin-low]). A parent hidden by a null buffer would map anew too ([layershellv1window.cpp][kwin-remap]), but a new parent keeps one way to show and hide for both compositors (ADR 0002)                                                  |
-| The focus from `wl_keyboard`                   | A layer surface has no `activated` state, and the keyboard focus is what `hide-on-focus-loss`, the cursor blink and the focus reports follow                                                                                                                                                                                               |
-| Plasma's values for what Plasma leaves unset   | The portal gives no defaults ([settings.cpp][pk-kdeglobals]), and Plasma's own GTK settings take these ([configvalueprovider.cpp][gc-fonts])                                                                                                                                                                                               |
-| Watch `kdeglobals` as well as the signals      | The portal signals five of its keys ([settings.cpp][pk-kdeglobals])                                                                                                                                                                                                                                                                        |
-| Plasma 6.6 as the floor of the install         | Kubuntu 26.04 ships it, and rappel is not checked on an older one                                                                                                                                                                                                                                                                          |
-| The version of KWin for that of Plasma         | KWin is the part of Plasma that rappel needs most, and `kwin_wayland --version` answers without a session too, so an install over ssh can check it                                                                                                                                                                                         |
+| Decision                                              | Reason                                                                                                                                                                                                                                                                                                                                     |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Kubuntu 26.04 and Plasma 6.6 as the target            | The maintainer wants rappel on Kubuntu as on Ubuntu, and Ubuntu's target is 26.04 LTS (vision 4)                                                                                                                                                                                                                                           |
+| Test in a virtual machine before the code             | The maintainer chose it. Each step changes how rappel behaves on KWin, which the GNOME harness cannot show                                                                                                                                                                                                                                 |
+| QEMU in a container for the virtual machine           | The host then needs no QEMU of its own, and QEMU takes keys and clicks from a program ([input-send-event][qemu-input])                                                                                                                                                                                                                     |
+| Software drawing in the virtual machine               | Through [Venus][venus], which gives the guest the GPU of the host, the text of rappel came out corrupted, while software drew it right in the same machine. The cause is not known                                                                                                                                                         |
+| EIS rather than fake input in the harness             | Both reach KWin without a dialog. The fake input protocol has no wheel steps ([fakeinputbackend.cpp][kwin-fake]), and its description, from which bindings are generated, is LGPL ([fake-input.xml][kwin-fake-xml]), which the dependency policy rules out. The [reis](https://crates.io/crates/reis) crate speaks EIS and is MIT-licensed |
+| A virtual GPU for KWin in the CI                      | KWin takes screenshots only with OpenGL ([screenshot.cpp][kwin-shot-gl]), which it uses only with a DRM device ([virtual_backend.cpp][kwin-virtual]), and a runner has none, so the workflow loads vgem                                                                                                                                    |
+| A layer surface as the parent, not as the band        | A layer surface hides by a null buffer, and a new one needs a surface without a buffer ([wlr-layer-shell][layer-spec]), while Mesa's swapchain owns the band's buffers                                                                                                                                                                     |
+| The parent anchored to all four edges                 | Its configure gives the area that the placement of 8.3 lays the band out in, and KWin focuses such a surface without a token also above Low ([activation.cpp][kwin-overlay])                                                                                                                                                               |
+| A new parent on each show                             | The hotkey brings no token on KDE, and KWin focuses a layer surface when it maps ([workspace.cpp][kwin-low]). A parent hidden by a null buffer would map anew too ([layershellv1window.cpp][kwin-remap]), but a new parent keeps one way to show and hide for both compositors (ADR 0002)                                                  |
+| The focus from `wl_keyboard`                          | A layer surface has no `activated` state, and the keyboard focus is what `hide-on-focus-loss`, the cursor blink and the focus reports follow                                                                                                                                                                                               |
+| The GNOME settings of the portal of GTK on Plasma too | Plasma keeps them equal to its own ([gtkconfig.cpp][gc-config]), so rappel needs no second reader for the format of `kdeglobals`, and no watch on the file                                                                                                                                                                                 |
+| The rendering of text from fontconfig on Plasma       | Qt takes it from there on KDE ([qfontconfigdatabase.cpp][qt-prefer]), and the keys of `kdeglobals` lag behind it                                                                                                                                                                                                                           |
+| `org.kde.VirtualKeyboard` as the sign of Plasma       | rappel reads the namespace for the input method anyway, and only KDE's portal has it                                                                                                                                                                                                                                                       |
+| Plasma 6.6 as the floor of the install                | Kubuntu 26.04 ships it, and rappel is not checked on an older one                                                                                                                                                                                                                                                                          |
+| The version of KWin for that of Plasma                | KWin is the part of Plasma that rappel needs most, and `kwin_wayland --version` answers without a session too, so an install over ssh can check it                                                                                                                                                                                         |
 
 [kwin-scripting]: https://develop.kde.org/docs/plasma/kwin/
 [kwin-eis]: https://invent.kde.org/plasma/kwin/-/blob/v6.6.4/src/plugins/eis/eisbackend.cpp#L106-L132
@@ -410,7 +458,7 @@ COSMIC and niri (21 Later).
     and the look of an unfocused tab bar follow the keyboard focus of the
     parent instead of the `activated` state of a toplevel.
   - The band stays above every window but a fullscreen one that has the
-    focus ([window.cpp][kwin-layer]). A window that opens while the band
+    focus ([window.cpp][kwin-above]). A window that opens while the band
     shows, such as the browser of a link, comes up below it, where the
     toplevel let it come up in front. With `hide-on-focus-loss` on, the
     band hides for it.
@@ -423,13 +471,12 @@ COSMIC and niri (21 Later).
     Fade effect animates only normal windows and dialogs
     ([main.js][kwin-fade]).
 - Step 4 changes rappel on KDE:
-  - The font turns from Adwaita Mono 11 to Hack 10, and the cursor blink
-    takes Plasma's cycle of 1000 ms.
-  - With Plasma's animations off, the band hides at once instead of
-    fading. Today the portal gives `reduced-motion` then, while
-    `enable-animations` keeps GNOME's default, so the band only fades
-    (`Motion::of` in `crates/rappel/src/toggle.rs`).
-  - Antialiasing, subpixel order and hinting change to what Plasma draws.
+  - Text is drawn as the rules of fontconfig say. On Kubuntu it turns from
+    grayscale to subpixel text.
+  - The font settings of GNOME no longer count for the antialiasing, the
+    subpixel order and the hinting there.
+  - With an input method set in Plasma, each key takes the round trip
+    through it, as on GNOME (vision 11).
 - Step 5 changes every compositor that offers xdg-decoration, wlroots
   ones too: window mode and the About window get the compositor's frame
   instead of rappel's.
@@ -439,7 +486,7 @@ COSMIC and niri (21 Later).
   - Outside a session, as over ssh with `--unattended`, a GNOME Shell
     older than 50 no longer stops the install when Plasma is new enough.
 
-[kwin-layer]: https://invent.kde.org/plasma/kwin/-/blob/v6.6.4/src/window.cpp#L594-L596
+[kwin-above]: https://invent.kde.org/plasma/kwin/-/blob/v6.6.4/src/window.cpp#L594-L596
 [kwin-fade]: https://invent.kde.org/plasma/kwin/-/blob/v6.6.4/src/plugins/fade/package/contents/code/main.js#L60
 
 ## Limits
@@ -452,6 +499,11 @@ COSMIC and niri (21 Later).
 - Above the focus stealing level Low, a band on another output than the
   active window shows without the focus ([activation.cpp][kwin-overlay]).
 - Scales such as 115% can shrink the band by up to 19 logical pixels.
+- On a Plasma without the portal of GTK or without kde-gtk-config, the
+  fonts, the text scale, the animations, the double click and the blink of
+  the cursor keep GNOME's defaults. Kubuntu installs both.
+- A change of the antialiasing, the subpixel order or the hinting on Plasma
+  needs `rappel restart`.
 - The other layer-shell compositors are not tested. On Sway, by its code,
   `rappel toggle` cannot give the focus back to a band that lost it, since
   Sway activates only xdg surfaces
@@ -485,14 +537,14 @@ of the session:
   desktop hides the band. Seen after step 3.
 - A click on a notification shows the band.
 - The bell rings.
-- A change of the dark or light style and of the accent applies live.
-  After step 4, so do the fonts, the font antialiasing, the animations
-  and the cursor blink, also when the change comes from another writer
-  than System Settings, such as `kwriteconfig6`.
-- What text Plasma draws with the Xft keys missing: antialiasing,
-  subpixel order and hinting.
+- A change of the dark or light style, the accent, the fonts, the
+  animations and the cursor blink applies live. Seen in step 4.
+- Text has the subpixels and the hinting of Konsole's. Seen after step 4.
+- The icon in the system tray has the color of the others. Seen after
+  step 4.
 - At 115% the text is sharp.
-- An input method, such as fcitx5, types into the terminal.
+- An input method, such as fcitx5, types into the terminal. Seen after
+  step 4, with Hangul.
 
 ## Progress
 
@@ -502,7 +554,7 @@ of the session:
 - [x] The harness on KWin
 - [x] The band in a layer surface
 - [x] The install
-- [ ] Plasma's settings
+- [x] Plasma's settings
 - [ ] The frame from KWin
 - [ ] Docs and the changelog
 - [ ] Checked by hand

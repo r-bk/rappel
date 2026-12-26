@@ -975,6 +975,11 @@ and its renderer keeps only the alpha of its glyph atlas
 ([gskgpucolorize.glsl](https://gitlab.gnome.org/GNOME/gtk/-/blob/4.24.1/gsk/gpu/shaders/gskgpucolorize.glsl)).
 rappel ignores `font-rendering`, which only GTK 4 reads.
 
+On KDE Plasma the antialiasing, the subpixel order and the hinting come
+from the rules of fontconfig, which Plasma's font settings write, instead
+of the GNOME settings above. Konsole takes them from there too, through Qt
+([qfontconfigdatabase.cpp](https://github.com/qt/qtbase/blob/v6.10.2/src/gui/text/unix/qfontconfigdatabase.cpp#L1021-L1032)).
+
 With GNOME's default settings both draw the same way, apart from the
 antialiasing:
 
@@ -1166,9 +1171,9 @@ how much contrast and gamma correction changes the text, and keeps it off.
 - **IME.** text-input-v3 preedit text is drawn at the cursor. While
   composing, key events are not encoded for the kitty protocol.
   `input-method`, by default `"auto"`, takes input methods only while the
-  input sources of the desktop hold one, which spares each key of a
-  desktop with keyboard layouts alone the round trip through the input
-  method (`docs/plans/daily.md`, step 10).
+  input sources of GNOME hold one, or one is set in Plasma, which spares
+  each key of a desktop with keyboard layouts alone the round trip through
+  the input method (`docs/plans/daily.md`, step 10).
 - **TERM.** rappel has its own terminfo entry, `xterm-rappel`, which
   `rappel terminfo` prints whole. It is the `xterm-256color` of ncurses
   with what rappel supports beyond xterm, such as true color, styled and
@@ -1363,9 +1368,13 @@ does on Wayland: through the Settings portal, with `ReadAll` and the
 | `org.gnome.desktop.wm.preferences`    | `button-layout`, `action-double-click-titlebar`, `action-middle-click-titlebar`, `action-right-click-titlebar`                                                                                                                                                 |
 | `org.gnome.desktop.input-sources`     | `sources`                                                                                                                                                                                                                                                      |
 
-- KDE's portal exposes `kdeglobals`, the Plasma settings file, under
-  `org.kde.kdeglobals`. M12 plans which of its keys rappel reads
-  (`docs/plans/kde.md`).
+- On KDE Plasma the portal of GTK gives the same namespaces, where it is
+  installed next to KDE's, as on Kubuntu. kde-gtk-config keeps them equal
+  to Plasma's own settings, but for the antialiasing, the subpixel order
+  and the hinting, which rappel takes from fontconfig there, as Qt does
+  (10.1). Plasma leaves the input sources empty, so rappel reads from
+  `org.kde.VirtualKeyboard` of KDE's portal whether an input method is set
+  (`docs/plans/kde.md`, What step 4 found).
 - The window frame follows the desktop too: on KDE the compositor draws it
   (8.7), on GNOME rappel draws it in Adwaita's style.
 - A thin line marks the edges of the band, except the one at the side of
@@ -1374,7 +1383,8 @@ does on Wayland: through the Settings portal, with `ReadAll` and the
 - By default the palette comes from the desktop's colors, Adwaita's on
   GNOME and the Plasma color scheme on KDE, plus the accent color. The
   config can name a built-in palette of another project instead (14.1).
-- Every change applies live.
+- Every change applies live, except new rules of fontconfig on Plasma, which
+  need a restart of rappel (10.1).
 - The pointer cursor comes from the compositor through cursor-shape, so it
   always matches the system theme.
 - Monitor hotplug and scale changes are handled, also while rappel is hidden.
@@ -1655,9 +1665,9 @@ the band. Chosen by the maintainer after the measurements of step 18 of
 the terminal plan. Step 19 of that plan left rappel on par in typing, in
 frame pacing and under 4 of the 12 benchmarks of vtebench, and records
 what is known about the other 8. Since step 10 of the daily driver plan
-rappel takes input methods where the desktop's input sources hold one
-(11), and every key then takes a round trip through IBus, with which
-rappel types behind foot. With keyboard layouts alone it stays on par in
+rappel takes input methods where the desktop has one set (11), and every
+key then takes a round trip through IBus, with which rappel types behind
+foot. With keyboard layouts alone it stays on par in
 typing (`docs/plans/daily.md`, Measurements). Step 8 of the parser plan,
 with keyboard layouts alone, left rappel on par in typing and under 10 of
 the 12 benchmarks, all but `scrolling` and `scrolling_bottom_region`, and
