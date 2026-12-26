@@ -1,6 +1,7 @@
 mod capture;
 mod input;
 mod kwin;
+mod labwc;
 mod measure;
 pub mod reference;
 mod session;
@@ -12,6 +13,7 @@ pub mod errors {
 
 pub use capture::{Area, Frame};
 pub use errors::Error;
+pub use labwc::Toplevel;
 pub use measure::{
     Report, Runs, Subject, Summary, Then, Typed, Workload, first_change, measure, monotonic,
     run_to_end, summary,

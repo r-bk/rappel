@@ -7,7 +7,10 @@ use std::{
     mem::DropGuard,
     os::{
         fd::OwnedFd,
-        unix::fs::{DirBuilderExt, PermissionsExt},
+        unix::{
+            fs::{DirBuilderExt, PermissionsExt},
+            net::UnixStream,
+        },
     },
     path::{Path, PathBuf},
     pin::{Pin, pin},
@@ -31,6 +34,7 @@ use crate::{
     capture::{self, Recorder},
     errors::kind::*,
     kwin::{self, Kwin},
+    labwc::{self, Labwc, Toplevel},
     status::Watcher,
 };
 
@@ -71,6 +75,7 @@ welcome-dialog-last-shown-version='999'
 ";
 const GNOME_SHELL: &str = "gnome-shell";
 const KWIN: &str = "kwin_wayland";
+const LABWC: &str = "labwc";
 const SYSTEM_SERVICES: &str = "/usr/share/dbus-1/services";
 const PORTAL_SERVICES: [&str; 3] = [
     "org.freedesktop.portal.Desktop",
@@ -101,6 +106,7 @@ pub enum Desktop {
     #[default]
     Gnome,
     Kwin,
+    Labwc,
 }
 
 impl Desktop {
@@ -110,10 +116,11 @@ impl Desktop {
         })
     }
 
-    fn compositor(self) -> &'static str {
+    pub fn compositor(self) -> &'static str {
         match self {
             Desktop::Gnome => GNOME_SHELL,
             Desktop::Kwin => KWIN,
+            Desktop::Labwc => LABWC,
         }
     }
 
@@ -121,6 +128,7 @@ impl Desktop {
         match self {
             Desktop::Gnome => "GNOME",
             Desktop::Kwin => "KDE",
+            Desktop::Labwc => "labwc:wlroots",
         }
     }
 
@@ -128,6 +136,14 @@ impl Desktop {
         match self {
             Desktop::Gnome => &PORTAL_SERVICES,
             Desktop::Kwin => &kwin::PORTAL_SERVICES,
+            Desktop::Labwc => &[],
+        }
+    }
+
+    fn display(self) -> &'static str {
+        match self {
+            Desktop::Gnome | Desktop::Kwin => WAYLAND_DISPLAY,
+            Desktop::Labwc => labwc::DISPLAY,
         }
     }
 }
@@ -191,6 +207,7 @@ pub struct Session {
     bus: Option<zbus::Connection>,
     remote: Option<Remote>,
     kwin: Option<Kwin>,
+    labwc: Option<Labwc>,
     keep: bool,
 }
 
@@ -202,6 +219,15 @@ struct Remote {
 
 impl Session {
     pub fn start(options: SessionOptions) -> Result<Session, Error> {
+        let size = (options.width, options.height);
+        if options.desktop == Desktop::Labwc && size != labwc::MONITOR {
+            tracing::info!(
+                options.width,
+                options.height,
+                "labwc has monitors of one size"
+            );
+            return unsupported("another size of the monitors");
+        }
         let dir = make_dir().map_err(|error| {
             tracing::warn!(%error, "cannot make the session directory");
             DIR_FAILED
@@ -215,6 +241,7 @@ impl Session {
             bus: None,
             remote: None,
             kwin: None,
+            labwc: None,
             keep: false,
         };
         session.prepare(&options.apps, &options.settings).map_err(|error| {
@@ -241,7 +268,7 @@ impl Session {
     }
 
     pub fn wayland_socket(&self) -> PathBuf {
-        self.dir.join("run").join(WAYLAND_DISPLAY)
+        self.dir.join("run").join(self.desktop.display())
     }
 
     pub fn spawn<I, S>(
@@ -277,6 +304,9 @@ impl Session {
     }
 
     pub fn eval<T: DeserializeOwned>(&self, script: &str) -> Result<T, Error> {
+        if self.desktop == Desktop::Labwc {
+            return unsupported("a script");
+        }
         let result = match &self.kwin {
             Some(kwin) => kwin.eval(self.bus.as_ref().ok_or(NOT_READY)?, script)?,
             None => self.eval_in_shell(script)?,
@@ -312,7 +342,22 @@ impl Session {
         self.eval(match self.desktop {
             Desktop::Gnome => WINDOWS_SCRIPT,
             Desktop::Kwin => kwin::WINDOWS_SCRIPT,
+            Desktop::Labwc => return unsupported("the places of the windows"),
         })
+    }
+
+    pub fn toplevels(&self) -> Result<Vec<Toplevel>, Error> {
+        match &self.labwc {
+            Some(labwc) => labwc.toplevels(),
+            None => unsupported("the list of toplevels"),
+        }
+    }
+
+    pub fn set_fullscreen(&self, app_id: &str, fullscreen: bool) -> Result<(), Error> {
+        match &self.labwc {
+            Some(labwc) => labwc.set_fullscreen(app_id, fullscreen),
+            None => unsupported("a change to fullscreen"),
+        }
     }
 
     pub fn activation_token(&self, app_id: &str) -> Result<String, Error> {
@@ -378,6 +423,9 @@ impl Session {
     }
 
     pub fn frame(&self) -> Result<Frame, Error> {
+        if self.desktop == Desktop::Labwc {
+            return self.frame_of(0);
+        }
         let bus = self.bus.as_ref().ok_or(NOT_READY)?;
         if self.desktop == Desktop::Kwin {
             let screen: String = self.eval("workspace.screens[0].name")?;
@@ -386,6 +434,13 @@ impl Session {
         let cast = DropGuard::new(create_cast(bus)?, |cast| stop_cast(bus, &cast));
         let node = start_cast(bus, &cast)?;
         capture::capture(&self.pipewire(), node, READY_TIMEOUT)
+    }
+
+    pub fn frame_of(&self, monitor: usize) -> Result<Frame, Error> {
+        match &self.labwc {
+            Some(labwc) => labwc.frame(monitor),
+            None => unsupported("a frame of a chosen monitor"),
+        }
     }
 
     pub fn record(&self, area: Area) -> Result<Recording, Error> {
@@ -419,6 +474,9 @@ impl Session {
     }
 
     fn key(&self, keycode: u32, pressed: bool) -> Result<(), Error> {
+        if let Some(labwc) = &self.labwc {
+            return labwc.key(keycode, pressed);
+        }
         match &self.kwin {
             Some(kwin) => kwin.input.key(keycode, pressed),
             None => self.input("NotifyKeyboardKeycode", &(keycode, pressed)),
@@ -434,6 +492,9 @@ impl Session {
     pub fn move_pointer(&self, x: f64, y: f64) -> Result<(), Error> {
         if let Some(kwin) = &self.kwin {
             return kwin.input.move_pointer(x, y);
+        }
+        if let Some(labwc) = &self.labwc {
+            return labwc.move_pointer(x, y);
         }
         let stream = self.remote()?.stream.to_string();
         self.input("NotifyPointerMotionAbsolute", &(stream.as_str(), x, y))
@@ -574,6 +635,9 @@ impl Session {
         if let Some(kwin) = &self.kwin {
             return kwin.input.button(code, pressed);
         }
+        if let Some(labwc) = &self.labwc {
+            return labwc.button(code, pressed);
+        }
         let code = i32::try_from(code).map_err(|_| {
             tracing::info!(code, "the button code does not fit the D-Bus call");
             BAD_REPLY
@@ -594,8 +658,7 @@ impl Session {
         if self.desktop == Desktop::Gnome {
             return Ok(());
         }
-        tracing::info!(what, "the harness offers this on GNOME Shell alone");
-        UNSUPPORTED.into()
+        unsupported(what)
     }
 
     fn remote(&self) -> Result<&Remote, Error> {
@@ -731,6 +794,11 @@ impl Session {
             fs::write(config.join("kdeglobals"), kwin::SETTINGS)?;
             fs::write(config.join("kglobalshortcutsrc"), kwin::shortcuts(apps))?;
         }
+        if self.desktop == Desktop::Labwc {
+            let config = self.dir.join("config/labwc");
+            fs::create_dir_all(&config)?;
+            fs::write(config.join("rc.xml"), labwc::config(apps))?;
+        }
         for app in apps {
             fs::write(
                 self.dir
@@ -768,6 +836,9 @@ impl Session {
         self.system_bus = self.start_bus("system-bus", "system.conf")?;
         if self.desktop == Desktop::Kwin {
             return self.launch_kwin(&options);
+        }
+        if self.desktop == Desktop::Labwc {
+            return self.launch_labwc(&options);
         }
         self.start_logind()?;
         self.start_process("pipewire", Command::new("pipewire"))?;
@@ -861,6 +932,24 @@ impl Session {
         )
     }
 
+    fn launch_labwc(&mut self, options: &SessionOptions) -> Result<(), Error> {
+        let mut command = Command::new(LABWC);
+        command.arg("-C").arg(self.dir.join("config/labwc"));
+        let mut env = self.env();
+        env.push(("WLR_HEADLESS_OUTPUTS", options.monitors.to_string().into()));
+        let child = self.run(LABWC, command, env, false)?;
+        self.processes.push((LABWC, child));
+        self.bus = Some(connect(&self.session_bus)?);
+        let socket = self.wayland_socket();
+        let stream = self.wait_for("labwc", |_| Ok(UnixStream::connect(&socket).ok()))?;
+        self.labwc = Some(Labwc::connect(stream, options.monitors)?);
+        self.press_key(KEY_LEFTSHIFT)?;
+        self.move_pointer(
+            f64::from(options.width) / 2.0,
+            f64::from(options.height) / 2.0,
+        )
+    }
+
     fn start_bus(&mut self, name: &'static str, config: &str) -> Result<String, Error> {
         let mut command = Command::new("dbus-daemon");
         command.args([
@@ -871,7 +960,7 @@ impl Session {
         ]);
         let env = match self.desktop {
             Desktop::Gnome => self.env(),
-            Desktop::Kwin => self.client_env(),
+            Desktop::Kwin | Desktop::Labwc => self.client_env(),
         };
         let mut child = self.run(name, command, env, true)?;
         let stdout = child.stdout.take();
@@ -1022,18 +1111,22 @@ impl Session {
         if self.desktop == Desktop::Kwin {
             env.extend(kwin::ENV.map(|name| (name, "1".into())));
         }
+        if self.desktop == Desktop::Labwc {
+            env.extend(labwc::ENV.map(|(name, value)| (name, value.into())));
+        }
         env
     }
 
     fn client_env(&self) -> Vec<(&'static str, OsString)> {
         let mut env = self.env();
-        env.push(("WAYLAND_DISPLAY", WAYLAND_DISPLAY.into()));
+        env.push(("WAYLAND_DISPLAY", self.desktop.display().into()));
         env
     }
 
     fn stop(&mut self) {
         self.bus = None;
         self.kwin = None;
+        self.labwc = None;
         for (_, child) in self.processes.iter().rev() {
             let _ = kill_process(Pid::from_child(child), Signal::TERM);
         }
@@ -1516,6 +1609,14 @@ fn bus_config(kind: &str, socket: &Path, services: Option<&Path>) -> String {
 "#,
         socket = socket.display(),
     )
+}
+
+fn unsupported<T>(what: &str) -> Result<T, Error> {
+    tracing::info!(
+        what,
+        "the harness does not offer this on the desktop of the session"
+    );
+    UNSUPPORTED.into()
 }
 
 fn quote(text: &str, schema: &str, key: &str) -> Result<String, Error> {

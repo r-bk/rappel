@@ -316,6 +316,22 @@ fn stream(
     Ok(())
 }
 
+pub(crate) fn from_shm(
+    bytes: &[u8],
+    width: u32,
+    height: u32,
+    stride: usize,
+    opaque: bool,
+) -> Result<Frame, Error> {
+    let mut format = VideoInfoRaw::new();
+    format.set_format(match opaque {
+        true => VideoFormat::BGRx,
+        false => VideoFormat::BGRA,
+    });
+    format.set_size(spa::utils::Rectangle { width, height });
+    convert(format, bytes, stride, 0, None)
+}
+
 fn convert(
     format: VideoInfoRaw,
     bytes: &[u8],
