@@ -858,8 +858,11 @@ Hyprland also implement GlobalShortcuts. M12 does it for KDE
   window menu (`show_window_menu`). A click on a tab or a button belongs to
   it.
 - rappel draws resize edges, shadows and rounded corners.
-- Where xdg-decoration is offered (KDE, wlroots), the compositor draws the
-  frame instead.
+- Where the compositor offers xdg-decoration (KDE, wlroots) and takes the
+  frame on itself, rappel leaves out its own: the window buttons, the
+  gestures of the titlebar, the resize edges, the shadow and the corners.
+  The tabs then sit under the titlebar of the compositor. The About window
+  does the same.
 
 ## 9. Rendering
 
