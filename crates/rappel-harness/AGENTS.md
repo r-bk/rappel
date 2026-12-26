@@ -1,7 +1,7 @@
 # rappel-harness
 
-A developer tool, not shipped: it runs an isolated headless GNOME Shell or
-KWin for tests and measurements (vision 6.1, 20). The root `AGENTS.md`
+A developer tool, not shipped: it runs an isolated headless GNOME Shell,
+KWin or labwc for tests and measurements (vision 6.1, 20). The root `AGENTS.md`
 applies; these invariants add to it.
 
 - It depends on no workspace crate: it runs the binaries it tests.
@@ -46,11 +46,13 @@ applies; these invariants add to it.
   `item_menu` names each item of a menu by its label, or by its type
   where it has none, such as a separator.
 - `SessionOptions::desktop` picks the compositor. A test that starts KWin
-  asks `Desktop::is_installed` first and skips without it.
-- `eval`, `windows`, `frame` and the input work on both. `eval` takes the
-  script of the compositor that runs: the one of KWin sees `workspace` and
-  not `Main`. What only GNOME Shell offers, such as `record`, the clipboard
-  and the settings, returns the error `UNSUPPORTED` on KWin.
+  or labwc asks `Desktop::is_installed` first and skips without it.
+- `frame`, the keys and the pointer work on all three. `eval`, `windows`
+  and the wheel work on GNOME Shell and KWin. `eval` takes the script of the
+  compositor that runs: the one of KWin sees `workspace` and not `Main`.
+  `toplevels`, `set_fullscreen` and `frame_of` work on labwc alone. What a
+  desktop does not offer, such as `record`, the clipboard and the settings
+  outside GNOME Shell, returns the error `UNSUPPORTED`.
 - The input goes to KWin over EIS, through the D-Bus interface that the
   remote desktop portal of KDE calls (`input.rs`). Every request waits
   until KWin handled it, and gives up after `READY_TIMEOUT`.
@@ -67,3 +69,21 @@ applies; these invariants add to it.
   ([device_select_wayland.c](https://gitlab.freedesktop.org/mesa/mesa/-/blob/mesa-26.2.4/src/vulkan/device-select-layer/device_select_wayland.c#L244-L247)).
 - A shortcut of an app is written to `kglobalshortcutsrc` before KWin
   starts, since the portal of KDE asks the user for any other.
+- labwc has no scripts, so the harness is a Wayland client of it
+  (`labwc.rs`): it sends the input through a virtual keyboard and pointer,
+  takes the frames through wlr-screencopy, and reads the windows through
+  wlr-foreign-toplevel-management. That lists no layer surface and no place
+  of a window. Every request waits until labwc handled it, and gives up
+  after `READY_TIMEOUT`.
+- A virtual keyboard does not work out its modifiers, so `key` sends them
+  after each modifier key.
+- labwc runs on the headless backend of wlroots and draws with pixman, so it
+  needs no GPU. Its monitors are 1280 x 720, the size that wlroots gives
+  them, and a session of another size returns `UNSUPPORTED`.
+- labwc reads the configuration of the session alone (`-C`), since it would
+  also run what `/etc/xdg/labwc` starts.
+- labwc takes no name for its socket. It takes `wayland-0`, the first free
+  one in the runtime directory of the session.
+- A shortcut of an app is a key binding in the `rc.xml` of labwc, which runs
+  the program with the id of the shortcut as its argument. Its trigger is in
+  the format of labwc, such as `C-F12`.
