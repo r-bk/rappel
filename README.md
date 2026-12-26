@@ -14,7 +14,7 @@ usage ([docs/claude.md](docs/claude.md)).
 ## What it needs
 
 - GNOME Shell 50 or newer, or KDE Plasma 6.6 or newer, on Wayland, such
-  as on Ubuntu 26.04 and Kubuntu 26.04
+  as on Ubuntu 26.04, Kubuntu 26.04 and Fedora 45
 - an x86_64 machine with a Vulkan driver, such as Mesa's
 
 ## Install
