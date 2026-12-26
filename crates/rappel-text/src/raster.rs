@@ -18,6 +18,16 @@ pub enum SubpixelOrder {
 }
 
 impl SubpixelOrder {
+    pub(crate) fn from_fontconfig(value: i32) -> Option<Self> {
+        match value {
+            1 => Some(SubpixelOrder::Rgb),
+            2 => Some(SubpixelOrder::Bgr),
+            3 => Some(SubpixelOrder::Vrgb),
+            4 => Some(SubpixelOrder::Vbgr),
+            _ => None,
+        }
+    }
+
     pub(crate) fn vertical(self) -> bool {
         matches!(self, SubpixelOrder::Vrgb | SubpixelOrder::Vbgr)
     }

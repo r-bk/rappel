@@ -5,12 +5,12 @@ use std::{
 
 use fontconfig::{
     FC_ANTIALIAS, FC_AUTOHINT, FC_DPI, FC_EMBEDDED_BITMAP, FC_FAMILY, FC_FILE, FC_FONTFORMAT,
-    FC_HINT_STYLE, FC_HINTING, FC_LCD_FILTER, FC_SIZE, FC_SLANT, FC_STYLE, FC_WEIGHT, FontFormat,
-    Fontconfig, FontconfigError, Pattern, UnicodeCoverage,
+    FC_HINT_STYLE, FC_HINTING, FC_LCD_FILTER, FC_RGBA, FC_SIZE, FC_SLANT, FC_STYLE, FC_WEIGHT,
+    FontFormat, Fontconfig, FontconfigError, Pattern, UnicodeCoverage,
 };
 use rappel_unsafe::{FontCharset, pattern_bool};
 
-use crate::{Antialias, Error, RenderOptions, errors::kind::*};
+use crate::{Antialias, Error, RenderOptions, SubpixelOrder, errors::kind::*};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Weight(pub u16);
@@ -161,6 +161,7 @@ impl Default for FontFlags {
 pub struct Match {
     pub candidate: Candidate,
     pub hint_style: Option<HintStyle>,
+    pub subpixel_order: Option<SubpixelOrder>,
     pub lcd_filter: Option<LcdFilter>,
     pub flags: FontFlags,
 }
@@ -170,6 +171,7 @@ impl Match {
         Match {
             candidate,
             hint_style: None,
+            subpixel_order: None,
             lcd_filter: None,
             flags: FontFlags::default(),
         }
@@ -363,6 +365,10 @@ fn read_match(pattern: &Pattern) -> Result<Match, Error> {
             .get_int(FC_HINT_STYLE)
             .ok()
             .and_then(HintStyle::from_fontconfig),
+        subpixel_order: pattern
+            .get_int(FC_RGBA)
+            .ok()
+            .and_then(SubpixelOrder::from_fontconfig),
         lcd_filter: pattern
             .get_int(FC_LCD_FILTER)
             .ok()
@@ -420,6 +426,7 @@ mod tests {
                 index: 0,
             },
             hint_style,
+            subpixel_order: None,
             lcd_filter,
             flags: FontFlags::default(),
         };
@@ -566,12 +573,22 @@ mod tests {
         }
     }
 
-    // Exercises reading hint styles and LCD filters from fontconfig values.
-    // Simulates the four known values of each and an unknown one.
+    // Exercises reading hint styles, subpixel orders and LCD filters from
+    // fontconfig values.
+    // Simulates the four known values of each and those that name none.
     #[test]
-    fn reads_hint_styles_and_lcd_filters() {
+    fn reads_hint_styles_subpixel_orders_and_lcd_filters() {
         // Check an unknown hint style.
         assert_eq!(HintStyle::from_fontconfig(4), None);
+        // Check the known subpixel orders, and the values of a rule that
+        // leaves the order unknown and of one that turns subpixels off.
+        let order = SubpixelOrder::from_fontconfig;
+        assert_eq!(order(1), Some(SubpixelOrder::Rgb));
+        assert_eq!(order(2), Some(SubpixelOrder::Bgr));
+        assert_eq!(order(3), Some(SubpixelOrder::Vrgb));
+        assert_eq!(order(4), Some(SubpixelOrder::Vbgr));
+        assert_eq!(order(0), None);
+        assert_eq!(order(5), None);
         // Check the known LCD filters and an unknown value.
         assert_eq!(LcdFilter::from_fontconfig(0), Some(LcdFilter::None));
         assert_eq!(LcdFilter::from_fontconfig(1), Some(LcdFilter::Default));
