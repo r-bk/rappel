@@ -2,8 +2,9 @@
 
 Status: in progress. rappel ran on Kubuntu as it is
 ([What step 1 found](#what-step-1-found)), the harness runs KWin, the band
-is in a layer surface, `rappel install` accepts Plasma, and rappel follows
-Plasma's settings. The frame from KWin is next.
+is in a layer surface, `rappel install` accepts Plasma, rappel follows
+Plasma's settings, and its windows take the frame of KWin. The rest of the
+docs is next.
 
 ## Why
 
@@ -395,8 +396,18 @@ Seven steps, each a pull request of its own unless it says otherwise.
      it as before.
 5. **The frame from KWin (vision 8.7).** Where the compositor offers
    xdg-decoration, window mode and the About window ask for a frame
-   drawn by the compositor, and rappel leaves out its own. Optional for
-   M12: the frame that rappel draws works on KWin.
+   drawn by the compositor, and rappel leaves out its own: the shadow, the
+   corners, the resize edges, the window buttons, the gestures of the
+   titlebar, and the strip of the About window.
+   - The compositor decides, and may change its mind while the window
+     shows. KWin draws no frame without a decoration plugin, such as
+     Breeze, and rappel then keeps its own
+     ([xdgshellwindow.cpp][kwin-preferred]).
+   - A user of KWin can turn the frame of a window off. KWin still says
+     that it draws one ([xdgdecoration_v1.cpp][kwin-faked]), so the window
+     then has none, as every other one there.
+   - The toplevel of the band, where a compositor has no layer surfaces,
+     asks for no frame.
 6. **Docs and the changelog.** Kubuntu 26.04 in vision 4, KWin in 8.1,
    the layer surface in `docs/rendering.md`, the hotkey on KDE in
    `docs/keyboard.md`, and the changelog. Each step updates the docs of
@@ -413,6 +424,8 @@ COSMIC and niri (21 Later).
 [layer-zone]: https://wayland.app/protocols/wlr-layer-shell-unstable-v1#zwlr_layer_surface_v1:request:set_exclusive_zone
 [layer-spec]: https://wayland.app/protocols/wlr-layer-shell-unstable-v1#zwlr_layer_surface_v1
 [kwin-skip]: https://invent.kde.org/plasma/kwin/-/blob/v6.6.4/src/layershellv1window.cpp#L49-L51
+[kwin-preferred]: https://invent.kde.org/plasma/kwin/-/blob/v6.6.7/src/xdgshellwindow.cpp#L1550-L1592
+[kwin-faked]: https://invent.kde.org/plasma/kwin/-/blob/v6.6.7/src/wayland/xdgdecoration_v1.cpp#L126-L139
 [kwin-auto]: https://invent.kde.org/plasma/kwin/-/blob/v6.6.4/src/layershellv1integration.cpp#L42
 
 ## Decisions and their reasons
@@ -478,8 +491,13 @@ COSMIC and niri (21 Later).
   - With an input method set in Plasma, each key takes the round trip
     through it, as on GNOME (vision 11).
 - Step 5 changes every compositor that offers xdg-decoration, wlroots
-  ones too: window mode and the About window get the compositor's frame
-  instead of rappel's.
+  ones too, which only KWin tests:
+  - Window mode and the About window get the compositor's frame instead of
+    rappel's. Dragging the tab bar no longer moves the window there, and
+    the titlebar actions and `button-layout` of GNOME no longer count.
+  - Where a user turned the frame off, the window has no buttons at all,
+    and neither has a fullscreen window of window mode, which KWin shows
+    without a frame ([xdgshellwindow.cpp][kwin-preferred]).
 - Step 7 changes the check of `rappel install` on systems with both
   desktops:
   - In a session of Plasma the version of GNOME Shell no longer counts.
@@ -542,6 +560,8 @@ of the session:
 - Text has the subpixels and the hinting of Konsole's. Seen after step 4.
 - The icon in the system tray has the color of the others. Seen after
   step 4.
+- Window mode and the About window show in the frame of KWin, also after
+  the window was maximized or lost its frame. Seen after step 5.
 - At 115% the text is sharp.
 - An input method, such as fcitx5, types into the terminal. Seen after
   step 4, with Hangul.
@@ -555,6 +575,6 @@ of the session:
 - [x] The band in a layer surface
 - [x] The install
 - [x] Plasma's settings
-- [ ] The frame from KWin
+- [x] The frame from KWin
 - [ ] Docs and the changelog
 - [ ] Checked by hand

@@ -841,7 +841,10 @@ classDiagram
   inside its transparent margin.
 - `frame`, in window mode, is the frame of a libadwaita window around the
   body: corners that cut it round, shadows outside it and an outline
-  inside its edge (`FrameStyle` in `crates/rappel-ui/src/window.rs`).
+  inside its edge (`FrameStyle` in `crates/rappel-ui/src/window.rs`). The
+  scene has none where the compositor draws the frame of the window, as KWin
+  does (vision 8.7), and no `body` either, since the window has no margin
+  there.
 - `opacity` fades the whole scene, its background included. The binary
   lowers it while the band fades out, and `rappel-render` applies it in
   its shaders, so a fade copies no row to the GPU again.
@@ -930,7 +933,8 @@ classDiagram
   in `crates/rappel-ui/src/tab_bar.rs`), whose last row holds its icons
   alone, so that a step of the dots uploads only that row; in window mode
   the window buttons at the ends of that bar, which make it a header bar,
-  in two more (`ControlsView` in `controls.rs`); while it shows, the
+  in two more (`ControlsView` in `controls.rs`), unless the compositor draws
+  the frame; while it shows, the
   system monitor panel, in one row on its side of the terminal
   (`MonitorView` in `monitor.rs`), which the main loop draws again at
   each sample (`crates/rappel/src/sysmon.rs`); and last, the line along the edges of
@@ -1176,9 +1180,11 @@ places it as it places any window (vision 8.7). It opens 80 by 24 cells
 in size and binds no hotkey. Every frame there covers the whole window.
 A transparent margin of 25 px around it holds the shadow of a libadwaita
 window, as GTK sizes it, except while the window is maximized or
-fullscreen. Its 12 px nearest the window take the pointer for a resize,
-and the rest lets the pointer through to the window below, as GTK sets
-the input region
+fullscreen, or where the compositor draws the frame, which rappel asks for
+through xdg-decoration
+([protocol](https://wayland.app/protocols/xdg-decoration-unstable-v1)). Its
+12 px nearest the window take the pointer for a resize, and the rest lets
+the pointer through to the window below, as GTK sets the input region
 ([set_input_region](https://wayland.app/protocols/wayland#wl_surface:request:set_input_region)). The
 window geometry leaves the margin out, so GNOME Shell places and tiles
 the window by what shows
@@ -1320,11 +1326,12 @@ rappel shares with GNOME Shell through `wl_shm`
 included, which round the fills of its values, the disc of its close
 button and its toast. Around them it draws the frame of window mode, in
 a margin of 25 px that the window geometry leaves out: the corners, the
-shadow and the lines, with the distance field of the frame pipeline. It
-keeps the margin and what the frame does to the pixels of the window
-until the size, the background or the frame change, so that a repaint
-for the pointer works out no shadow. The window is small and changes
-only when it opens, when its scale changes, when it gains or loses the
+shadow and the lines, with the distance field of the frame pipeline. Where
+the compositor draws the frame, as KWin does, the strip, the margin and the
+frame are left out. It keeps the margin and what the frame does to the
+pixels of the window until the size, the background or the frame change,
+so that a repaint for the pointer works out no shadow. The window is small
+and changes only when it opens, when its scale changes, when it gains or loses the
 focus, when the desktop's interface font changes, which also gives it a
 new size, when the pointer moves onto or off a value or the close button
 or presses one, and when its toast comes or goes, so it needs no GPU
