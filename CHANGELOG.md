@@ -3,6 +3,17 @@
 What each release of rappel changes, for those who use it. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Fixed
+
+- On Ubuntu rappel could start with a font that is not monospaced: when
+  the desktop names no font, or gives its settings late. In those cases
+  rappel now takes Ubuntu Sans Mono at 13 points for the terminal, where
+  it took 11 points before, and Ubuntu Sans for the tabs. Where they are
+  not installed, it takes the fonts of GNOME, or else those that the
+  system has for `monospace` and `sans-serif`.
+
 ## [0.25.0] - 2026-12-26
 
 ### Added
