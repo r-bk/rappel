@@ -29,6 +29,19 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   System Settings. `rappel run --window` and the About window show in the
   window frame of Plasma, as on other desktops that draw it.
 
+### Changed
+
+- **In `~/.zshrc`, load the shell integration with `eval`.** With the
+  line `source <(rappel shell-integration zsh)`, zsh now and then starts
+  without showing its first prompt, until you press `Enter`. rappel loads
+  the integration on its own by now, so you can remove the line. If you
+  still need it, write:
+
+  ```zsh
+  [ "$TERM_PROGRAM" = rappel ] && command -v rappel >/dev/null &&
+      eval "$(rappel shell-integration zsh)"
+  ```
+
 ### Fixed
 
 - On GNOME 50, the GNOME of Ubuntu 26.04, naming a `monitor` in
