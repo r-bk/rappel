@@ -51,8 +51,8 @@ xdg-desktop-portal-gnome gnome-control-center`.
 Those of KWin skip when `kwin_wayland` is not on the `PATH`. They need the
 packages above and the portal of KDE, and a GPU, or the kernel module `vgem` in
 its place, since KWin takes screenshots only with OpenGL:
-`sudo apt install --no-install-recommends kwin-common kwin-wayland
-xdg-desktop-portal-kde qt6-wayland`.
+`sudo apt install --no-install-recommends kwin-common kwin-style-breeze
+kwin-wayland xdg-desktop-portal-kde qt6-wayland`.
 
 GitHub runs `cargo xtask harness` every week on `main`, on the GNOME Shell
 and the KWin of Ubuntu 26.04. Run it there on a branch with
