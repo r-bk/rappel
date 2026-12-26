@@ -119,7 +119,7 @@ appearance {
     // Without it rappel takes the monospace font of the desktop. Remove
     // the /- to set it.
     /-font {
-        family "Adwaita Mono"
+        family "Ubuntu Sans Mono"
         size 11
     }
 }
@@ -1470,14 +1470,14 @@ mod tests {
         // An empty family follows the desktop too.
         let (settings, _) = read("appearance { font { family \"\" }; }");
         assert_eq!(settings.font, FontSetting::default());
-        // The printed group, without its slashdash, names GNOME's default.
+        // The printed group, without its slashdash, names Ubuntu's font.
         let printed = DEFAULTS.replace("/-font", "font");
         let (settings, problems) = read(&printed);
-        let gnome = FontSetting {
-            name: Some(FontDescription::parse("Adwaita Mono")),
+        let ubuntu = FontSetting {
+            name: Some(FontDescription::parse("Ubuntu Sans Mono")),
             size: Some(11.0),
         };
-        assert_eq!(settings.font, gnome);
+        assert_eq!(settings.font, ubuntu);
         assert_eq!(problems, Vec::<String>::new());
     }
 
