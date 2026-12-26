@@ -171,9 +171,8 @@ resume-claude-sessions-on-start #false
 // command then runs outside the sandbox. It needs restore-tabs #true.
 resume-programs-on-start #false
 
-// Text from input methods, such as IBus: "auto" takes it when the input
-// sources of the desktop hold an input method, #true always and #false
-// never.
+// Text from input methods, such as IBus: "auto" takes it when the desktop
+// has an input method set, #true always and #false never.
 input-method "auto"
 
 // The TERM of the shells of new tabs: "auto" gives xterm-rappel when its
@@ -1171,9 +1170,9 @@ mod tests {
         assert_eq!(problems, Vec::<String>::new());
     }
 
-    // Exercises the setting that takes text from input methods: auto
-    // follows the input sources of the desktop, #true and #false decide
-    // whatever they are.
+    // Exercises the setting that takes text from input methods: auto takes
+    // it when the desktop has an input method set, #true and #false decide
+    // whatever it has.
     // Simulates a user who leaves the default, one who turns input methods
     // on, one who turns them off to spare each key the round trip through
     // the input method, and one who writes a value that rappel lacks, on a
@@ -1193,10 +1192,10 @@ mod tests {
             );
             (takes, problems)
         };
-        // By default and with auto, the desktop's input sources decide.
+        // By default and with auto, the desktop decides.
         assert_eq!(takes(""), ((false, true), vec![]));
         assert_eq!(takes("input-method \"auto\""), ((false, true), vec![]));
-        // #true and #false decide whatever the sources.
+        // #true and #false decide whatever the desktop has.
         assert_eq!(takes("input-method #true"), ((true, true), vec![]));
         assert_eq!(takes("input-method #false"), ((false, false), vec![]));
         // A value that rappel lacks keeps auto, and is reported at its

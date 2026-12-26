@@ -19,6 +19,7 @@ const INTERFACE: &str = "org.gnome.desktop.interface";
 const MOUSE: &str = "org.gnome.desktop.peripherals.mouse";
 const WM: &str = "org.gnome.desktop.wm.preferences";
 const INPUT_SOURCES: &str = "org.gnome.desktop.input-sources";
+const VIRTUAL_KEYBOARD: &str = "org.kde.VirtualKeyboard";
 
 const KEYS: [(&str, &[&str]); 5] = [
     (
@@ -105,6 +106,7 @@ pub enum TitlebarAction {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Desktop {
+    pub plasma: bool,
     pub color_scheme: ColorScheme,
     pub accent: Option<[u8; 3]>,
     pub high_contrast: bool,
@@ -132,6 +134,7 @@ pub struct Desktop {
 impl Default for Desktop {
     fn default() -> Self {
         Desktop {
+            plasma: false,
             color_scheme: ColorScheme::NoPreference,
             accent: None,
             high_contrast: false,
@@ -181,6 +184,12 @@ impl Desktop {
                         "the desktop portal lacks a setting, so it keeps GNOME's default"
                     ),
                 }
+            }
+        }
+        if let Some(keyboard) = all.get(VIRTUAL_KEYBOARD) {
+            desktop.plasma = true;
+            if let Some(available) = keyboard.get("available") {
+                desktop.set(VIRTUAL_KEYBOARD, "available", available);
             }
         }
         desktop
@@ -338,9 +347,15 @@ impl Desktop {
                 |defaults| defaults.right_click_titlebar,
                 key,
             ),
-            (INPUT_SOURCES, "sources") => assign(
+            (INPUT_SOURCES, "sources") if !self.plasma => assign(
                 &mut self.input_methods,
                 input_methods(value),
+                |defaults| defaults.input_methods,
+                key,
+            ),
+            (VIRTUAL_KEYBOARD, "available") => assign(
+                &mut self.input_methods,
+                bool::try_from(value).ok(),
                 |defaults| defaults.input_methods,
                 key,
             ),
@@ -474,7 +489,11 @@ async fn next(streams: &mut [&mut MessageStream], shells: Option<&Queue>) -> Res
 }
 
 async fn read_all(bus: &Connection) -> Result<All, Error> {
-    let namespaces: Vec<&str> = KEYS.iter().map(|(namespace, _)| *namespace).collect();
+    let namespaces: Vec<&str> = KEYS
+        .iter()
+        .map(|(namespace, _)| *namespace)
+        .chain([VIRTUAL_KEYBOARD])
+        .collect();
     let reply = call(bus, SETTINGS, "ReadAll", &(namespaces,)).await?;
     reply.body().deserialize().map_err(bad_reply)
 }
@@ -652,6 +671,7 @@ mod tests {
         assert_eq!(
             desktop,
             Desktop {
+                plasma: false,
                 color_scheme: ColorScheme::Dark,
                 accent: Some([255, 128, 0]),
                 high_contrast: true,
@@ -705,8 +725,45 @@ mod tests {
         assert!(!desktop.input_methods);
     }
 
+    // Exercises the settings that KDE's portal alone serves: they tell that
+    // the desktop is Plasma, and whether KWin runs an input method, which
+    // GNOME's input sources do not decide there.
+    // Simulates Kubuntu, whose portal also serves the settings of GNOME, with
+    // no input method, with one that the user then picks, and with an IBus
+    // engine left in GNOME's sources by a session of GNOME.
+    #[test]
+    fn reads_the_input_method_of_plasma() {
+        let serving = |available: bool| {
+            let mut all = gnome();
+            let keyboard = HashMap::from([
+                ("available".to_owned(), variant(available)),
+                ("enabled".to_owned(), variant(true)),
+            ]);
+            all.insert(VIRTUAL_KEYBOARD.to_owned(), keyboard);
+            Desktop::read(&all)
+        };
+        // Without an input method rappel uses none, whatever GNOME's sources
+        // hold, and the settings of GNOME still apply.
+        let mut desktop = serving(false);
+        assert!(desktop.plasma);
+        assert!(!desktop.input_methods);
+        assert_eq!(desktop.monospace_font, "Ubuntu Sans Mono 11");
+        // The portal signals the one that the user picks.
+        let picked = Variant::from(true);
+        assert_eq!(
+            desktop.set(VIRTUAL_KEYBOARD, "available", &picked),
+            Some(true)
+        );
+        assert_eq!(desktop, serving(true));
+        assert!(desktop.input_methods);
+        // A change of GNOME's sources does not take it away.
+        let layout = sources(vec![("xkb", "us")]);
+        assert_eq!(desktop.set(INPUT_SOURCES, "sources", &layout), None);
+        assert!(desktop.input_methods);
+    }
+
     // Exercises the settings that the portal does not give.
-    // Simulates a portal with no GNOME namespaces, as KDE's, one that
+    // Simulates a portal with no namespaces of GNOME, one that
     // lacks a key, and one that sends values of the wrong type or outside
     // their range.
     #[test]
