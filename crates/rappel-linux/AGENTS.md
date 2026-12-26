@@ -202,6 +202,9 @@ The root `AGENTS.md` applies; these invariants add to it.
   it with a warning. The default fonts name those of Ubuntu before those
   of GNOME, which Ubuntu does not install, and the terminal's ends in
   `Monospace`, for a system with neither.
+  Where the portal gives no accent color, as on Budgie, the name of the
+  accent in GNOME's interface settings gives it, in libadwaita's colors
+  (`Desktop::accent_by_name`).
   The binary gets every setting as an `Event::Desktop`:
   once after the first `ReadAll`, and again after each change of a value.
   The namespace `org.kde.VirtualKeyboard`, which only KDE's portal has, says

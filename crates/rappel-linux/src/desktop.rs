@@ -40,6 +40,7 @@ const KEYS: [(&str, &[&str]); 5] = [
             "cursor-blink-timeout",
             "enable-animations",
             "gtk-enable-primary-paste",
+            "accent-color",
         ],
     ),
     (MOUSE, &["double-click", "drag-threshold"]),
@@ -53,6 +54,18 @@ const KEYS: [(&str, &[&str]); 5] = [
         ],
     ),
     (INPUT_SOURCES, &["sources"]),
+];
+
+const ACCENTS: [(&str, [u8; 3]); 9] = [
+    ("blue", [0x35, 0x84, 0xe4]),
+    ("teal", [0x21, 0x90, 0xa4]),
+    ("green", [0x3a, 0x94, 0x4a]),
+    ("yellow", [0xc8, 0x88, 0x00]),
+    ("orange", [0xed, 0x5b, 0x00]),
+    ("red", [0xe6, 0x2d, 0x42]),
+    ("pink", [0xd5, 0x61, 0x99]),
+    ("purple", [0x91, 0x41, 0xac]),
+    ("slate", [0x6f, 0x83, 0x96]),
 ];
 
 type All = HashMap<String, HashMap<String, OwnedVariant>>;
@@ -109,6 +122,7 @@ pub struct Desktop {
     pub plasma: bool,
     pub color_scheme: ColorScheme,
     pub accent: Option<[u8; 3]>,
+    pub accent_by_name: bool,
     pub high_contrast: bool,
     pub reduced_motion: bool,
     pub font: String,
@@ -137,6 +151,7 @@ impl Default for Desktop {
             plasma: false,
             color_scheme: ColorScheme::NoPreference,
             accent: None,
+            accent_by_name: true,
             high_contrast: false,
             reduced_motion: false,
             font: "Ubuntu Sans, Adwaita Sans 11".to_owned(),
@@ -208,9 +223,18 @@ impl Desktop {
                 |defaults| defaults.color_scheme,
                 key,
             ),
-            (APPEARANCE, "accent-color") => assign(
+            (APPEARANCE, "accent-color") => {
+                self.accent_by_name = false;
+                assign(
+                    &mut self.accent,
+                    accent(value),
+                    |defaults| defaults.accent,
+                    key,
+                )
+            }
+            (INTERFACE, "accent-color") if self.accent_by_name => assign(
                 &mut self.accent,
-                accent(value),
+                nick(value, named_accent).map(Some),
                 |defaults| defaults.accent,
                 key,
             ),
@@ -548,6 +572,12 @@ fn accent(value: &Variant<'_>) -> Option<Option<[u8; 3]>> {
     )
 }
 
+fn named_accent(nick: &str) -> Option<[u8; 3]> {
+    ACCENTS
+        .iter()
+        .find_map(|(name, color)| (*name == nick).then_some(*color))
+}
+
 fn nick<T>(value: &Variant<'_>, parse: impl FnOnce(&str) -> Option<T>) -> Option<T> {
     parse(<&str>::try_from(value).ok()?)
 }
@@ -629,6 +659,7 @@ mod tests {
             ("cursor-blink-timeout".to_owned(), variant(5i32)),
             ("enable-animations".to_owned(), variant(false)),
             ("gtk-enable-primary-paste".to_owned(), variant(true)),
+            ("accent-color".to_owned(), variant("purple")),
             ("gtk-theme".to_owned(), variant("Yaru")),
         ]);
         let mouse = HashMap::from([
@@ -674,6 +705,7 @@ mod tests {
                 plasma: false,
                 color_scheme: ColorScheme::Dark,
                 accent: Some([255, 128, 0]),
+                accent_by_name: false,
                 high_contrast: true,
                 reduced_motion: true,
                 font: "Ubuntu Sans 11".to_owned(),
@@ -793,6 +825,33 @@ mod tests {
         assert_eq!(desktop.hinting, Hinting::Slight);
         assert_eq!(desktop.cursor_blink_time, Duration::from_millis(1200));
         assert_eq!(desktop.text_scaling, 1.0);
+    }
+
+    // Exercises the accent color of a portal that gives only its name.
+    // Simulates Budgie, whose portal has the accent of GNOME's interface
+    // settings and none in the appearance namespace: at the start, after a
+    // change, with a name that rappel does not know; then GNOME, whose
+    // portal signals a change under both names.
+    #[test]
+    fn takes_the_accent_by_its_name_where_the_portal_gives_no_color() {
+        let mut all = gnome();
+        all.get_mut(APPEARANCE).unwrap().remove("accent-color");
+        // The name gives the color that libadwaita has for it.
+        let mut desktop = Desktop::read(&all);
+        assert_eq!(desktop.accent, Some([0x91, 0x41, 0xac]));
+        // A change of the name changes the color.
+        let green = Variant::from("green");
+        assert_eq!(desktop.set(INTERFACE, "accent-color", &green), Some(true));
+        assert_eq!(desktop.accent, Some([0x3a, 0x94, 0x4a]));
+        // An unknown name takes the default, which is no accent.
+        let unknown = Variant::from("brown");
+        assert_eq!(desktop.set(INTERFACE, "accent-color", &unknown), Some(true));
+        assert_eq!(desktop.accent, None);
+        // Where the portal gives the color, a change of the name alone
+        // changes nothing.
+        let mut desktop = Desktop::read(&gnome());
+        assert_eq!(desktop.set(INTERFACE, "accent-color", &green), None);
+        assert_eq!(desktop.accent, Some([255, 128, 0]));
     }
 
     // Exercises the values of the appearance keys that the spec defines.

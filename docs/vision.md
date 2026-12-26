@@ -1381,14 +1381,18 @@ does on Wayland: through the Settings portal, with `ReadAll` and the
   [KDE settings.cpp](https://invent.kde.org/plasma/xdg-desktop-portal-kde/-/raw/master/src/settings.cpp)).
 - The rest is per desktop. GNOME's portal exposes these namespaces:
 
-| Namespace                             | Keys rappel uses                                                                                                                                                                                                                                               |
-| ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `org.freedesktop.appearance`          | `color-scheme`, `accent-color`, `contrast`, `reduced-motion`                                                                                                                                                                                                   |
-| `org.gnome.desktop.interface`         | `font-name`, `monospace-font-name`, `text-scaling-factor`, `font-hinting`, `font-antialiasing`, `font-rgba-order`, `cursor-theme`, `cursor-size`, `cursor-blink`, `cursor-blink-time`, `cursor-blink-timeout`, `enable-animations`, `gtk-enable-primary-paste` |
-| `org.gnome.desktop.peripherals.mouse` | `double-click`, `drag-threshold`                                                                                                                                                                                                                               |
-| `org.gnome.desktop.wm.preferences`    | `button-layout`, `action-double-click-titlebar`, `action-middle-click-titlebar`, `action-right-click-titlebar`                                                                                                                                                 |
-| `org.gnome.desktop.input-sources`     | `sources`                                                                                                                                                                                                                                                      |
+| Namespace                             | Keys rappel uses                                                                                                                                                                                                                                                               |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `org.freedesktop.appearance`          | `color-scheme`, `accent-color`, `contrast`, `reduced-motion`                                                                                                                                                                                                                   |
+| `org.gnome.desktop.interface`         | `font-name`, `monospace-font-name`, `text-scaling-factor`, `font-hinting`, `font-antialiasing`, `font-rgba-order`, `cursor-theme`, `cursor-size`, `cursor-blink`, `cursor-blink-time`, `cursor-blink-timeout`, `enable-animations`, `gtk-enable-primary-paste`, `accent-color` |
+| `org.gnome.desktop.peripherals.mouse` | `double-click`, `drag-threshold`                                                                                                                                                                                                                                               |
+| `org.gnome.desktop.wm.preferences`    | `button-layout`, `action-double-click-titlebar`, `action-middle-click-titlebar`, `action-right-click-titlebar`                                                                                                                                                                 |
+| `org.gnome.desktop.input-sources`     | `sources`                                                                                                                                                                                                                                                                      |
 
+- The portal of Budgie gives the accent only by its name, in
+  `org.gnome.desktop.interface`. Where `org.freedesktop.appearance` has no
+  `accent-color`, rappel takes the color that libadwaita has for the name
+  ([AccentColor](https://gnome.pages.gitlab.gnome.org/libadwaita/doc/main/enum.AccentColor.html)).
 - On KDE Plasma the portal of GTK gives the same namespaces, where it is
   installed next to KDE's, as on Kubuntu. kde-gtk-config keeps them equal
   to Plasma's own settings, but for the antialiasing, the subpixel order
