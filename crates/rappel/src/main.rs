@@ -672,8 +672,15 @@ fn run(
                     maximized,
                     fullscreen,
                     tiled,
+                    decorated,
                 } => {
                     filled = maximized || fullscreen;
+                    if window && decorated == controls.is_some() {
+                        tracing::info!(decorated, "the compositor says whether it draws the frame");
+                        controls = (!decorated).then(|| window_controls(&theme, &desktop, focused));
+                        let panel = monitor.panel(window, settings.placement.edge);
+                        limit_size(&platform, &mut fonts, controls.as_ref(), panel);
+                    }
                     frame = Some(Frame {
                         width,
                         height,
@@ -2687,6 +2694,7 @@ fn run(
         scene
             .strips
             .extend(bar.rows(&mut ui_fonts, scale, place, area.width)?);
+        let framed = controls.is_some();
         if let Some(controls) = &mut controls {
             let header = frame.bar();
             let rows = controls.rows(scale, (header.x, header.y), header.width);
@@ -2767,7 +2775,7 @@ fn run(
         };
         let wanted = Styled {
             state,
-            framed: window,
+            framed,
             margin: frame.margin,
             focused,
             high_contrast,

@@ -120,6 +120,14 @@ The root `AGENTS.md` applies; these invariants add to it.
 - `Event::Configure` also tells whether the window is maximized,
   fullscreen or tiled on an edge, as the latest configure says, for the
   header bar and the frame of window mode.
+- Window mode and the About window ask for a frame of the compositor
+  through xdg-decoration. Where the compositor draws it,
+  `Event::Configure` and `AboutEvent::Configure` say `decorated`, the
+  window has no margin whatever `set_margin` and `open_about` asked for,
+  and it takes no resize of rappel's own. KWin says the same for a window
+  whose frame the user turned off. A compositor without the protocol, such
+  as Mutter, or one that leaves the frame to rappel, never says it. The
+  toplevel of the band asks for no frame.
 - `minimize` asks the compositor to minimize the window of window mode.
 - `set_margin` takes the reach of the resize handles with the margin: the
   input region of window mode covers the window and that reach around it,

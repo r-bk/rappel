@@ -28,6 +28,7 @@ pub struct About {
     drag_threshold: u32,
     size: (u32, u32),
     scale: f64,
+    decorated: bool,
     configured: bool,
     buttons: Buttons,
     close: (bool, bool),
@@ -91,6 +92,7 @@ impl About {
             drag_threshold: 8,
             size: (1, 1),
             scale: 1.0,
+            decorated: false,
             configured: false,
             buttons: Buttons::default(),
             close: (false, false),
@@ -168,6 +170,8 @@ impl About {
         token: Option<String>,
     ) -> Result<(), rappel_text::Error> {
         if !platform.is_about_open() {
+            self.decorated = false;
+            self.view.set_decorated(false);
             self.size = self.view.size(fonts, 1.0)?;
             self.strip = Strip::new(self.double_click);
             self.strip.set_drag_threshold(self.drag_threshold);
@@ -192,9 +196,15 @@ impl About {
         event: AboutEvent,
     ) -> Result<(), rappel_text::Error> {
         match event {
-            AboutEvent::Configure { scale } => {
+            AboutEvent::Configure { scale, decorated } => {
                 self.scale = scale;
                 self.configured = true;
+                if decorated != self.decorated {
+                    self.decorated = decorated;
+                    self.view.set_decorated(decorated);
+                    self.size = self.view.size(fonts, 1.0)?;
+                    platform.resize_about(self.size.0, self.size.1);
+                }
                 self.draw(platform, fonts)?;
             }
             AboutEvent::Focus(focused) => {
@@ -205,9 +215,10 @@ impl About {
             AboutEvent::Pointer(event) => {
                 let strip = f64::from(WINDOW_MARGIN + StripView::height(1.0));
                 let leave = event.kind == PointerKind::Leave;
-                let over = !leave && self.close_button().contains(event.x, event.y);
-                let on_strip =
-                    self.strip.holds() || self.buttons.pressed.is_none() && event.y < strip;
+                let own = !self.decorated;
+                let over = own && !leave && self.close_button().contains(event.x, event.y);
+                let on_strip = own
+                    && (self.strip.holds() || self.buttons.pressed.is_none() && event.y < strip);
                 if on_strip || leave {
                     let button = over.then_some(Control::Close);
                     match self.strip.handle(&event, Instant::now(), button) {
@@ -284,9 +295,13 @@ impl About {
         fonts: &mut Fonts,
     ) -> Result<(), rappel_text::Error> {
         let device = |logical: u32| (f64::from(logical) * self.scale).round().max(1.0) as u32;
-        let margin = device(WINDOW_MARGIN);
-        let width = device(self.size.0 + 2 * WINDOW_MARGIN);
-        let height = device(self.size.1 + 2 * WINDOW_MARGIN);
+        let around = match self.decorated {
+            true => 0,
+            false => WINDOW_MARGIN,
+        };
+        let margin = (f64::from(around) * self.scale).round() as u32;
+        let width = device(self.size.0 + 2 * around);
+        let height = device(self.size.1 + 2 * around);
         self.view.set_hover(self.buttons.hover);
         self.view.set_pressed(self.buttons.pressed());
         self.view.set_toast(self.buttons.toast.is_some());
@@ -299,13 +314,16 @@ impl About {
             height: height.saturating_sub(2 * margin),
         };
         let rows = self.view.rows(fonts, self.scale, area)?;
-        let style = FrameStyle::libadwaita(
-            WindowState::Free,
-            self.focused,
-            self.high_contrast,
-            Rgba::default(),
-            self.scale,
-        );
+        let style = match self.decorated {
+            true => None,
+            false => FrameStyle::libadwaita(
+                WindowState::Free,
+                self.focused,
+                self.high_contrast,
+                Rgba::default(),
+                self.scale,
+            ),
+        };
         let frame = style.as_ref().map(|style| style.frame(area));
         let (painter, background) = (&mut self.painter, self.background);
         platform.present_about(width, height, |canvas| {
