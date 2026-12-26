@@ -21,8 +21,12 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   ```
 
   rappel takes the colors, the fonts and the animations of Plasma, as it
-  takes those of GNOME. Its icon in the system tray is hard to see on a dark
-  panel.
+  takes those of GNOME, and draws text with the anti-aliasing, the
+  sub-pixel rendering and the hinting of Plasma's font settings, as
+  Konsole does. After you change one of these three, run
+  `rappel restart`. With the default `input-method "auto"`,
+  rappel uses the input method that you pick under Virtual Keyboard in
+  System Settings.
 
 ### Fixed
 
