@@ -226,8 +226,8 @@ fn bash_sends_the_marks_with_the_script() {
     }
 }
 
-// Exercises the script of shell integration for zsh, sourced from
-// ~/.zshrc. Runs only where zsh is installed.
+// Exercises the script of shell integration for zsh, run from ~/.zshrc.
+// Runs only where zsh is installed.
 // Simulates the same session as for bash.
 #[test]
 fn zsh_sends_the_marks_with_the_script() {
@@ -238,7 +238,9 @@ fn zsh_sends_the_marks_with_the_script() {
     // Skip the compinit of Ubuntu's global zshrc, which stops to ask about
     // insecure directories on some machines, as that zshrc says to.
     fs::write(home.join(".zshenv"), "skip_global_compinit=1\n").unwrap();
-    let rc = "PS1='$ '\n[ \"$TERM_PROGRAM\" = rappel ] && command -v rappel >/dev/null &&\n    source <(rappel shell-integration zsh)\n";
+    // Take the script through eval, since zsh now and then does not draw
+    // its first prompt after a source <(command).
+    let rc = "PS1='$ '\n[ \"$TERM_PROGRAM\" = rappel ] && command -v rappel >/dev/null &&\n    eval \"$(rappel shell-integration zsh)\"\n";
     fs::write(home.join(".zshrc"), rc).unwrap();
     let mut session = Session::start(
         &zsh,
@@ -262,9 +264,12 @@ fn start_with_ssh(program: &Path, shell: &str, before: &str) -> (Session, PathBu
     fs::set_permissions(&ssh, fs::Permissions::from_mode(0o755)).unwrap();
     // Skip the compinit of Ubuntu's global zshrc, as for the marks.
     fs::write(home.join(".zshenv"), "skip_global_compinit=1\n").unwrap();
-    let rc = format!(
-        "PS1='$ '\nPATH=\"$HOME/bin:$PATH\"\n{before}\nsource <(rappel shell-integration {shell})\n"
-    );
+    // Take the script through eval in zsh, as in its session for the marks.
+    let load = match shell {
+        "zsh" => "eval \"$(rappel shell-integration zsh)\"",
+        _ => "source <(rappel shell-integration bash)",
+    };
+    let rc = format!("PS1='$ '\nPATH=\"$HOME/bin:$PATH\"\n{before}\n{load}\n");
     fs::write(home.join(format!(".{shell}rc")), rc).unwrap();
     let session = Session::start(program, &home, "xterm-rappel", &[("ZDOTDIR", &home)]);
     (session, home)
