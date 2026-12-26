@@ -140,7 +140,7 @@ impl Default for Desktop {
             high_contrast: false,
             reduced_motion: false,
             font: "Ubuntu Sans, Adwaita Sans 11".to_owned(),
-            monospace_font: "Ubuntu Sans Mono, Adwaita Mono, Monospace 13".to_owned(),
+            monospace_font: "Ubuntu Sans Mono, Adwaita Mono, Monospace 11".to_owned(),
             text_scaling: 1.0,
             antialiasing: Antialiasing::Grayscale,
             subpixel_order: SubpixelOrder::Rgb,
@@ -778,7 +778,7 @@ mod tests {
         let desktop = Desktop::read(&all);
         assert_eq!(
             desktop.monospace_font,
-            "Ubuntu Sans Mono, Adwaita Mono, Monospace 13"
+            "Ubuntu Sans Mono, Adwaita Mono, Monospace 11"
         );
         assert_eq!(desktop.font, "Ubuntu Sans 11");
         // A value of the wrong type, an unknown name or a number out of
