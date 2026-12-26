@@ -2,8 +2,8 @@
 
 This guide is for readers new to graphics. It follows a character from the
 terminal to the light of the monitor, and names the crate and the code that
-does each step. It covers Linux with GNOME, the only platform rappel runs on
-so far. The decisions behind each step, and their sources, are in
+does each step. It covers Linux with GNOME, and says where KDE Plasma
+differs. The decisions behind each step, and their sources, are in
 `docs/vision.md`; the guide points to its sections.
 
 rappel is in milestone M3 (vision 21). Today the band runs a shell, and the
@@ -127,7 +127,7 @@ What GNOME Shell does for rappel:
   surface of the band a blur region, the part that the background covers,
   with the corners of the window rounded row by row. GNOME Shell 51 blurs
   what lies behind that region before it mixes the band over it; GNOME 50
-  lacks the protocol, and what shows through stays sharp
+  and Plasma 6.6 lack the protocol, and what shows through stays sharp
   ([ext-background-effect](https://wayland.app/protocols/ext-background-effect-v1),
   [compositor.c](https://gitlab.gnome.org/GNOME/mutter/-/blob/51.0/src/compositor/compositor.c#L1386-L1398)).
 - **It rings the bell** when a program in the band rings it, with a sound,
@@ -182,6 +182,8 @@ What GNOME Shell does not do: without a GNOME Shell extension, a program
 cannot put its window at an edge of the screen, keep it above the others,
 or keep it out of the dash and alt-tab. rappel comes close with a
 maximized, transparent window and draws the band inside it (vision 8.4).
+KWin, the compositor of KDE Plasma, can do all of this for a layer surface,
+which takes the place of the maximized window there (part 6, vision 8.6).
 The hotkey does not come from GNOME Shell either: the GlobalShortcuts
 portal sends it over D-Bus ([Threads](#threads), vision 8.5).
 

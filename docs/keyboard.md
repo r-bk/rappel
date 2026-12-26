@@ -2,8 +2,8 @@
 
 This guide is for readers new to keyboard input. It follows a key from the
 keyboard to the bytes that a program in the terminal reads, and names the
-crate and the code that does each step. It covers Linux with GNOME, the
-only platform rappel runs on so far. The decisions behind each step, and
+crate and the code that does each step. It covers Linux with GNOME, and
+says where KDE Plasma differs. The decisions behind each step, and
 their sources, are in the decision table of `docs/plans/terminal.md`, and
 the bytes that each key sends are listed in `docs/sequences.md`; the guide
 points to both. `docs/rendering.md` tells the other half: how rappel draws.
@@ -911,18 +911,26 @@ GlobalShortcuts portal, over D-Bus, also while rappel is hidden (vision
 4. Each `Activated` carries an activation token, which the thread sends to
    the main loop as a `Toggle` request (`Event::Request`). The binary
    shows the window with it, and GNOME Shell gives the window the focus
-   (`Platform::activate`).
+   (`Platform::activate`). On KDE Plasma it carries none
+   ([globalshortcuts.cpp](https://invent.kde.org/plasma/xdg-desktop-portal-kde/-/blob/v6.6.4/src/globalshortcuts.cpp#L216-L217)),
+   and KWin gives the focus to the new layer surface of the band when it
+   first shows
+   ([workspace.cpp](https://invent.kde.org/plasma/kwin/-/blob/v6.6.4/src/workspace.cpp#L918-L938)).
 
-When the user changes or removes the key in GNOME Settings, the portal
-sends `ShortcutsChanged`, and rappel logs the new key, or warns when the
-portal names none.
+When the user changes or removes the key in GNOME Settings, or in System
+Settings on KDE Plasma, the portal sends `ShortcutsChanged`, and rappel
+logs the new key, or warns when the portal names none.
 
 Two things take the hotkey away. rappel then logs a warning that only a
 custom shortcut that runs `rappel toggle` shows and hides the band, and
 keeps running without the hotkey:
 
-- The user cancels GNOME's dialog. The portal then refuses the binding,
-  and GNOME asks again at rappel's next start.
+- The user cancels the dialog. The portal then refuses the binding,
+  and GNOME asks again at rappel's next start. Plasma does not: it stores
+  the shortcut without a key, which rappel warns of at each start. The
+  user can set one in System Settings and then run `rappel restart`, since
+  rappel stops listening to the portal after the refusal
+  ([globalshortcuts.cpp](https://invent.kde.org/plasma/xdg-desktop-portal-kde/-/blob/v6.6.4/src/globalshortcuts.cpp#L275-L330)).
 - The desktop portal stops, as on a crash, also before it answers.
   rappel does not bind the hotkey again: GNOME's portal backend keeps
   rappel's old session, with its grab of the key, so a new binding, even

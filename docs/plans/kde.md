@@ -1,10 +1,8 @@
 # M12 KDE: rappel on Kubuntu as on Ubuntu
 
-Status: in progress. rappel ran on Kubuntu as it is
-([What step 1 found](#what-step-1-found)), the harness runs KWin, the band
-is in a layer surface, `rappel install` accepts Plasma, rappel follows
-Plasma's settings, and its windows take the frame of KWin. The rest of the
-docs is next.
+Status: done, but for two checks by hand: the install of a release on
+Kubuntu, which needs a release with step 7, and the sound of the bell
+([To verify by hand](#to-verify-by-hand)).
 
 ## Why
 
@@ -411,7 +409,9 @@ Seven steps, each a pull request of its own unless it says otherwise.
 6. **Docs and the changelog.** Kubuntu 26.04 in vision 4, KWin in 8.1,
    the layer surface in `docs/rendering.md`, the hotkey on KDE in
    `docs/keyboard.md`, and the changelog. Each step updates the docs of
-   what it changes; this one adds what is left.
+   what it changes; this one adds what is left. It also makes rappel warn
+   of a hotkey without a key: Plasma's portal gives an empty key for a
+   shortcut that the user refused, which rappel took for a key.
 7. **The install.** `rappel install` accepts Plasma 6.6 and newer, by the
    version of `kwin_wayland`, next to GNOME Shell (`docs/plans/install.md`).
    It comes before step 4, so that rappel can be tried on Kubuntu.
@@ -498,12 +498,17 @@ COSMIC and niri (21 Later).
   - Where a user turned the frame off, the window has no buttons at all,
     and neither has a fullscreen window of window mode, which KWin shows
     without a frame ([xdgshellwindow.cpp][kwin-preferred]).
+- Step 6 warns of a hotkey for which any portal gives an empty key. That
+  of Hyprland gives one for every shortcut
+  ([GlobalShortcuts.cpp][hypr-shortcuts]), so rappel warns there at each
+  start, also when the user bound a key.
 - Step 7 changes the check of `rappel install` on systems with both
   desktops:
   - In a session of Plasma the version of GNOME Shell no longer counts.
   - Outside a session, as over ssh with `--unattended`, a GNOME Shell
     older than 50 no longer stops the install when Plasma is new enough.
 
+[hypr-shortcuts]: https://github.com/hyprwm/xdg-desktop-portal-hyprland/blob/v1.5.0/src/portals/GlobalShortcuts.cpp#L121
 [kwin-above]: https://invent.kde.org/plasma/kwin/-/blob/v6.6.4/src/window.cpp#L594-L596
 [kwin-fade]: https://invent.kde.org/plasma/kwin/-/blob/v6.6.4/src/plugins/fade/package/contents/code/main.js#L60
 
@@ -543,18 +548,22 @@ of the session:
   the system tray without a new login. Seen in the virtual machine, as
   were an install over ssh with `--unattended`, one over a running rappel,
   and `rappel uninstall`.
-- After login, rappel runs, and its icon shows in the system tray.
+- The line of `README.md` that fetches `install.sh` installs a release.
+  Needs a release with step 7.
+- After login, rappel runs, its icon shows in the system tray, and the
+  hotkey works. Seen after step 5.
 - The first start asks to confirm the hotkey; after a restart of rappel
-  it asks no more.
+  it asks no more. Seen in step 1. After a refusal and a restart it asks
+  no more either, and a key set then works at once. Seen after step 5.
 - The hotkey shows the band with the focus, from another window too, and
-  hides it; at the focus stealing level Medium too.
+  hides it; at the focus stealing level Medium too. Seen after step 5.
 - The band is in neither the task manager nor alt-tab, it stays above
   other windows, it keeps clear of Plasma's panel, and each placement
   setting applies as on GNOME. Seen after step 3.
 - With `hide-on-focus-loss #true`, a click on another window and on the
   desktop hides the band. Seen after step 3.
-- A click on a notification shows the band.
-- The bell rings.
+- A click on a notification shows the band. Seen after step 5.
+- The bell rings. Not heard yet, since the virtual machine has no sound.
 - A change of the dark or light style, the accent, the fonts, the
   animations and the cursor blink applies live. Seen in step 4.
 - Text has the subpixels and the hinting of Konsole's. Seen after step 4.
@@ -562,7 +571,7 @@ of the session:
   step 4.
 - Window mode and the About window show in the frame of KWin, also after
   the window was maximized or lost its frame. Seen after step 5.
-- At 115% the text is sharp.
+- At 115% the text is sharp. Seen after step 5.
 - An input method, such as fcitx5, types into the terminal. Seen after
   step 4, with Hangul.
 
@@ -576,5 +585,5 @@ of the session:
 - [x] The install
 - [x] Plasma's settings
 - [x] The frame from KWin
-- [ ] Docs and the changelog
-- [ ] Checked by hand
+- [x] Docs and the changelog
+- [ ] Checked by hand: the install of a release and the bell are left
