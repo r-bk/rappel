@@ -1,6 +1,6 @@
 # M15 Budgie: rappel on Ubuntu Budgie as on Ubuntu
 
-Status: steps 1 to 3 done.
+Status: done.
 
 ## Why
 
@@ -50,10 +50,13 @@ work. These did not:
      it.
    - `rappel uninstall` removes the shortcut that the install added, and no
      other.
-4. **The install.** `rappel install` accepts Budgie 10.10 and newer, and the
-   README and the targets of the vision name Ubuntu Budgie. The changelog
-   records steps 2 to 4 together, since the install refuses Budgie until
-   then.
+4. **The install.** `rappel install` accepts Budgie 10.10 and newer, the
+   first that runs on Wayland, and the README and the targets of the vision
+   name Ubuntu Budgie. An older Budgie is refused also where GNOME Shell is
+   installed, although its session names GNOME too
+   ([budgie-desktop.in](https://github.com/BuddiesOfBudgie/budgie-desktop/blob/v10.9.2/src/session/budgie-desktop.in)).
+   The changelog records steps 2 to 4 together, since the install refused
+   Budgie until then.
 
 The session manager of Budgie runs without systemd
 (`budgie-session --builtin`,
@@ -78,6 +81,11 @@ only the entries whose name holds `custom`
   system, to learn whether the shortcut is there.
 - An install changes the settings of the desktop, which it did not do before.
   Every install in Budgie adds the shortcut when it is missing.
+- `rappel install` runs `budgie-desktop --version` on every system, to learn
+  whether rappel supports its Budgie.
+- The install refuses a session of Budgie older than 10.10 for its version.
+  Until now it took such a session for one of GNOME, and refused it only for
+  X11 or for the version of GNOME Shell.
 
 ## Decisions
 

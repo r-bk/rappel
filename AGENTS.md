@@ -80,8 +80,8 @@ instructions go to `~/.claude/CLAUDE.md`, which does not count.
 - `cargo xtask install-dev` builds rappel in release and runs
   `rappel install --allow-downgrade` of the build, which replaces a
   newer release too. That checks that rappel supports the system and
-  that it runs in a GNOME or KDE Plasma session on Wayland, copies the
-  build to `~/.local/bin`, and installs its desktop file, its D-Bus
+  that it runs in a GNOME, KDE Plasma or Budgie session on Wayland, copies
+  the build to `~/.local/bin`, and installs its desktop file, its D-Bus
   service file, its systemd user unit and its icons into the user's data
   directory, with the commands pointing at that copy, then creates the
   directory of `config.kdl`,

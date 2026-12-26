@@ -681,9 +681,9 @@ fn refuses_to_replace_a_newer_rappel_unless_allowed() {
 }
 
 // Exercises rappel install on a system that rappel does not support.
-// Simulates a system without gnome-shell and kwin_wayland, as a PATH
-// without them gives: rappel names what is missing and exits with failure,
-// and it writes no file and runs no systemctl.
+// Simulates a system without gnome-shell, kwin_wayland and budgie-desktop,
+// as a PATH without them gives: rappel names what is missing and exits with
+// failure, and it writes no file and runs no systemctl.
 #[test]
 fn refuses_an_unsupported_system_and_writes_nothing() {
     let scratch = Scratch::new("install-refused");
@@ -693,7 +693,8 @@ fn refuses_an_unsupported_system_and_writes_nothing() {
     let text = String::from_utf8(output.stderr).unwrap();
     let wanted = "rappel: rappel does not support this system, which lacks \
                   GNOME Shell 50 or newer (found no gnome-shell) or \
-                  KDE Plasma 6.6 or newer (found no kwin_wayland)";
+                  KDE Plasma 6.6 or newer (found no kwin_wayland) or \
+                  Budgie 10.10 or newer (found no budgie-desktop)";
     assert!(text.lines().any(|line| line == wanted), "{text}");
     assert!(!scratch.home.join(".local").exists());
     assert_eq!(scratch.calls(), "");
@@ -781,7 +782,7 @@ fn adds_and_removes_the_shortcut_of_budgie() {
         let text = |bytes| String::from_utf8(bytes).unwrap();
         (text(output.stdout), text(output.stderr))
     };
-    let run = |args: &[&str]| run_in("Budgie:GNOME", args);
+    let run = |args: &[&str]| run_in("Budgie", args);
     let has = |text: &str, wanted: &str| {
         assert!(text.lines().any(|line| line == wanted), "{wanted}: {text}");
     };
@@ -839,6 +840,60 @@ fn adds_and_removes_the_shortcut_of_budgie() {
     fs::remove_dir_all(&scratch.dir).unwrap();
 }
 
+// Exercises rappel install on Budgie.
+// Simulates a system with Budgie alone, whose budgie-desktop prints its
+// version as Budgie does, and without gsettings: a Budgie older than its
+// move to Wayland is refused in its session, which names GNOME too, and one
+// that rappel supports installs unattended from its session.
+#[test]
+fn installs_on_budgie() {
+    let scratch = Scratch::new("install-budgie");
+    let stubs = scratch.dir.join("stubs");
+    // Turn the stub of gnome-shell into one of budgie-desktop.
+    fs::rename(stubs.join("gnome-shell"), stubs.join("budgie-desktop")).unwrap();
+    let budgie = |version: &str| {
+        let text = format!("#!/bin/sh\necho 'budgie-desktop {version}'\n");
+        fs::write(stubs.join("budgie-desktop"), text).unwrap();
+    };
+    // An older Budgie is named with its version, and nothing is written.
+    budgie("10.9.2");
+    let output = scratch
+        .command(Path::new(RAPPEL), &["install"], "")
+        .env("XDG_CURRENT_DESKTOP", "Budgie:GNOME")
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let text = String::from_utf8(output.stderr).unwrap();
+    let wanted = "rappel: rappel does not support this system, which lacks \
+                  Budgie 10.10 or newer (found 10.9.2)";
+    assert!(text.lines().any(|line| line == wanted), "{text}");
+    assert!(!scratch.home.join(".local").exists());
+    assert!(!scratch.home.join(".config").exists());
+    // The Budgie of Ubuntu Budgie 26.04 gets the binary, its unit and the
+    // entry that starts the unit with the session.
+    budgie("10.10.2");
+    let output = scratch
+        .command(Path::new(RAPPEL), &["install", "--unattended"], "")
+        .env("XDG_CURRENT_DESKTOP", "Budgie")
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert!(scratch.binary().is_file());
+    assert!(scratch.data().join("systemd/user").join(UNIT).is_file());
+    let entry = ".config/autostart/io.rbk.rappel-budgie.desktop";
+    assert!(scratch.home.join(entry).is_file());
+    // Without gsettings the install says how to add the shortcut by hand.
+    let text = String::from_utf8(output.stderr).unwrap();
+    let wanted = format!(
+        "rappel: cannot add F12 to the shortcuts of Budgie: cannot run gsettings: \
+         No such file or directory (os error 2); add a custom shortcut that runs \
+         `{} toggle` in the keyboard settings of Budgie",
+        scratch.binary().display()
+    );
+    assert!(text.lines().any(|line| line == wanted), "{text}");
+    fs::remove_dir_all(&scratch.dir).unwrap();
+}
+
 // Exercises rappel install outside the session of the desktop.
 // Simulates a shell over ssh, without XDG_CURRENT_DESKTOP,
 // XDG_SESSION_TYPE and WAYLAND_DISPLAY: rappel names what it found, and
@@ -850,7 +905,7 @@ fn refuses_to_install_outside_a_session_unless_unattended() {
     let output = scratch.run(Path::new(RAPPEL), &["install"], "");
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     let text = String::from_utf8(output.stderr).unwrap();
-    let wanted = "rappel: this shell is not in a GNOME or KDE Plasma session on Wayland \
+    let wanted = "rappel: this shell is not in a GNOME, KDE Plasma or Budgie session on Wayland \
                   (no XDG_CURRENT_DESKTOP, no XDG_SESSION_TYPE, no WAYLAND_DISPLAY); \
                   run rappel install in a terminal of that session, or give it \
                   --unattended to install for the next login";

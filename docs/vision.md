@@ -73,9 +73,10 @@ In priority order. When two of them conflict, the higher one wins.
 | ----- | ---------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
 | 1     | GNOME 50 and newer on Wayland: Ubuntu 26.04 LTS (must), Ubuntu 26.10, Fedora releases with GNOME 50+ | xdg-shell, portals, best-effort drop-down (8.4) |
 | 2     | KDE Plasma 6.6 and newer on Wayland: Kubuntu 26.04 LTS                                               | wlr-layer-shell (8.6), portals                  |
-| 3     | Sway, Hyprland, COSMIC, niri                                                                         | wlr-layer-shell (8.6)                           |
-| 4     | macOS                                                                                                | native backend                                  |
-| 5     | Windows                                                                                              | native backend, ConPTY                          |
+| 3     | Budgie 10.10 and newer on Wayland: Ubuntu Budgie 26.04 LTS                                           | wlr-layer-shell (8.6), a custom shortcut (8.5)  |
+| 4     | Sway, Hyprland, COSMIC, niri                                                                         | wlr-layer-shell (8.6)                           |
+| 5     | macOS                                                                                                | native backend                                  |
+| 6     | Windows                                                                                              | native backend, ConPTY                          |
 
 GNOME 50 is the floor because it has everything rappel relies on:
 cursor-shape, fifo and commit-timing arrived in GNOME 48, and the
@@ -88,6 +89,11 @@ Ubuntu 26.04 LTS ships GNOME 50
 KDE Plasma 6.6 is the floor on Plasma, since Kubuntu 26.04 LTS ships it
 ([kwin in Ubuntu 26.04](https://launchpad.net/ubuntu/resolute/+source/kwin))
 and rappel is not checked on an older one (`docs/plans/kde.md`).
+
+Budgie 10.10 is the floor on Budgie, since it is the first that runs on
+Wayland
+([10.10.0](https://github.com/BuddiesOfBudgie/budgie-desktop/releases/tag/v10.10.0)).
+Ubuntu Budgie 26.04 LTS ships it (`docs/plans/budgie.md`).
 
 ## 5. Features
 
@@ -1593,8 +1599,8 @@ does on Wayland: through the Settings portal, with `ReadAll` and the
   - `rappel terminfo install [<dir>]` installs it in `/etc/terminfo`, or
     in the directory given
   - `rappel install` checks that rappel supports the system and, unless
-    given `--unattended`, that it runs in a GNOME or KDE Plasma session
-    on Wayland, and, unless given `--allow-downgrade`, that the rappel
+    given `--unattended`, that it runs in a GNOME, KDE Plasma or Budgie
+    session on Wayland, and, unless given `--allow-downgrade`, that the rappel
     it replaces is not newer, then installs the binary that runs it into
     the user's home, with its desktop file, D-Bus service file, user
     unit, icons and the completion script of the shell that runs it,
