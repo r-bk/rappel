@@ -21,6 +21,11 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   takes Ubuntu Sans Mono for the terminal and Ubuntu Sans for the tabs.
   Where they are not installed, it takes the fonts of GNOME, or else those
   that the system has for `monospace` and `sans-serif`.
+- On labwc, the compositor of Ubuntu Budgie, the drop-down terminal opened
+  behind a fullscreen window and still took what you typed. It now shows
+  over that window. While any window is fullscreen, it also covers the
+  notifications of the desktop. `rappel install` still supports only GNOME
+  and KDE Plasma.
 
 ## [0.25.0] - 2026-12-26
 
