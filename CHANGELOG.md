@@ -5,6 +5,27 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- rappel runs on Ubuntu Budgie 26.04, and elsewhere on Budgie 10.10 and
+  newer on Wayland. The command that installs it on GNOME installs it there
+  too, when you run it in Budgie. rappel then starts at login, and F12 shows
+  and hides the drop-down terminal.
+
+  Budgie does not ask you to confirm the hotkey. The install adds F12 to
+  your keyboard shortcuts, as `rappel`, and says so. To use another key,
+  change it in the keyboard settings of Budgie, and an update keeps your
+  key. If F12 already has another use, the install leaves it alone. Add a
+  custom shortcut on another key then, that runs:
+
+  ```sh
+  ~/.local/bin/rappel toggle
+  ```
+
+  Press F12 briefly: Budgie repeats a shortcut while you hold its key, and
+  each repeat shows or hides rappel again. `rappel uninstall` removes the
+  shortcut that the install added.
+
 ### Changed
 
 - The example of the `font` setting that `rappel config defaults` prints
@@ -24,8 +45,7 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - On labwc, the compositor of Ubuntu Budgie, the drop-down terminal opened
   behind a fullscreen window and still took what you typed. It now shows
   over that window. While any window is fullscreen, it also covers the
-  notifications of the desktop. `rappel install` still supports only GNOME
-  and KDE Plasma.
+  notifications of the desktop.
 
 ## [0.25.0] - 2026-12-26
 
