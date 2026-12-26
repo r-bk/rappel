@@ -61,7 +61,10 @@ The binary (vision 6.1): it wires the library crates together. The root
   lines of `FrameStyle::libadwaita`, lighter without the focus and
   stronger with high contrast. Its close
   button, Escape and a close request close it, a drag on its strip moves
-  it, and a right click on the strip opens the window menu. The close
+  it, and a right click on the strip opens the window menu. Where the
+  compositor draws the frame (`AboutEvent::Configure`), it has no strip and
+  no margin, so no close button, drag or window menu of its own, and is
+  lower by the strip. The close
   button lights up while the pointer is over it, which the window works out
   from every pointer event, and shows a press only while the pointer stays
   over it. A press and a release of the left button on a value copy the
@@ -121,7 +124,10 @@ The binary (vision 6.1): it wires the library crates together. The root
   no hotkey, never calls or claims the name on the session bus, and leaves
   the placement of the band unused. The header bar is the tab bar with the
   window buttons of `button-layout` at its ends, and the window takes the
-  title that the shell of the tab that shows sets. A press on a window
+  title that the shell of the tab that shows sets. Where the compositor
+  draws the frame (`decorated` of `Event::Configure`), rappel has no
+  `ControlsView` and no `FrameStyle`, and the bar neither moves the window
+  nor follows the titlebar settings. Elsewhere a press on a window
   button, or on the bar outside its tabs and buttons, keeps the pointer
   until its release, also below the bar, unless the pointer holds a button
   pressed in the terminal. The bar acts there as a title bar, with the

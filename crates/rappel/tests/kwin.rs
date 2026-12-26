@@ -4,16 +4,31 @@ use std::{fs, path::Path};
 
 use common::{
     APP_ID, Band, focused, foreground, kwin_session, lavapipe, logged_line, logs, reference_client,
-    rgb, start_with, wait_for_hotkey,
+    rgb, start, start_with, wait_for_hotkey,
 };
 use rappel_harness::{Session, Window, reference};
 
+const KEY_ESC: u32 = 1;
 const KEY_ENTER: u32 = 28;
 const KEY_A: u32 = 30;
 const KEY_F12: u32 = 88;
 const ABOUT: i32 = 3;
 const ABOUT_TITLE: &str = "About rappel";
 const MEDIUM: i32 = 2;
+
+fn areas(session: &Session, title: &str) -> Option<[[i32; 4]; 3]> {
+    session
+        .eval(&format!(
+            "const window = workspace.stackingOrder.find(window => window.caption === {title:?});
+            const area = rect => [rect.x, rect.y, rect.width, rect.height].map(Math.round);
+            window === undefined ? null : [
+                area(window.frameGeometry),
+                area(window.clientGeometry),
+                area(window.bufferGeometry),
+            ]"
+        ))
+        .unwrap()
+}
 
 fn click_below(session: &Session, window: &Window) {
     let x = window.x + window.width / 2;
@@ -340,4 +355,59 @@ fn draws_text_by_the_rules_of_fontconfig_on_kwin() {
             })
             .unwrap();
     }
+}
+
+// Exercises the frame of the windows of rappel on KWin, which draws one with
+// its Breeze style.
+// Simulates a user of Plasma who opens the About window from the menu of the
+// icon and closes it, and then runs rappel in a window.
+#[test]
+#[ignore = "starts KWin; cargo xtask harness runs it"]
+fn shows_its_windows_in_the_frame_of_kwin() {
+    logs();
+    let Some(mut session) = kwin_session(1, "height=\"80%\"", "") else {
+        return;
+    };
+    let framed = |session: &mut Session| {
+        session
+            .wait_for("a window in the frame of KWin", |session| {
+                Ok(focused(session, APP_ID)?.and_then(|window| {
+                    let areas = areas(session, &window.title)?;
+                    (areas[0] != areas[1]).then_some((window.title, areas))
+                }))
+            })
+            .unwrap()
+    };
+    let watcher = session.start_watcher().unwrap();
+    let mut band = Band::start(&mut session);
+    let item = session
+        .wait_for("the icon to register", |_| Ok(watcher.items().pop()))
+        .unwrap();
+    session.click_item_menu(&item, ABOUT, None).unwrap();
+    // KWin draws its titlebar above the About window, whose surface has no
+    // shadow around it.
+    let (title, [frame, client, buffer]) = framed(&mut session);
+    assert_eq!(title, ABOUT_TITLE);
+    assert!(frame[3] > client[3], "{frame:?} {client:?}");
+    assert_eq!(client, buffer);
+    // Escape closes it, so that only the next window can show in a frame.
+    session.press_key(KEY_ESC).unwrap();
+    session
+        .wait_for("the About window to close", |session| {
+            Ok(areas(session, ABOUT_TITLE).is_none().then_some(()))
+        })
+        .unwrap();
+    // rappel in a window of its own shows in such a frame too, which tells
+    // the binary to leave out its window buttons.
+    let _window = start(&mut session, &["--window"]);
+    session
+        .wait_for("rappel to leave out its frame", |session| {
+            let parts = ["whether it draws the frame", "decorated=true"];
+            Ok(logged_line(session.dir(), &parts).then_some(()))
+        })
+        .unwrap();
+    let (_, [frame, client, buffer]) = framed(&mut session);
+    assert!(frame[3] > client[3], "{frame:?} {client:?}");
+    assert_eq!(client, buffer);
+    assert!(!band.rappel.has_exited(), "rappel exited");
 }

@@ -150,8 +150,9 @@ terminal view that builds it from the row snapshots of `rappel-vt`
   strip is laid out again only when its title, the focus, the hover or the
   press of its button, its colors, the width, the scale or the fonts
   change.
-- `AboutView` lays out the About window: the strip with its title, and
-  below it the lines that the binary gives, left-aligned 32 px from the
+- `AboutView` lays out the About window: the strip with its title, which
+  `set_decorated` leaves out for a window in the frame of the compositor,
+  and below it the lines that the binary gives, left-aligned 32 px from the
   left edge, in the regular style of the same fonts, with the block
   centered from top to bottom in the rest of the window. A line is a label,
   and a value when it has one, in a flat button of libadwaita that starts

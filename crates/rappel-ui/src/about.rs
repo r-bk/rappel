@@ -30,6 +30,7 @@ pub struct AboutView {
     background: Rgba,
     colors: AboutColors,
     strip: StripView,
+    decorated: bool,
     hover: Option<usize>,
     pressed: Option<usize>,
     toast: bool,
@@ -49,6 +50,7 @@ impl AboutView {
             background: theme.about.background,
             colors: theme.about,
             strip: StripView::new(title, false, theme.strip),
+            decorated: false,
             hover: None,
             pressed: None,
             toast: false,
@@ -66,6 +68,10 @@ impl AboutView {
         self.background = theme.about.background;
         self.colors = theme.about;
         self.strip.set_colors(theme.strip);
+    }
+
+    pub fn set_decorated(&mut self, decorated: bool) {
+        self.decorated = decorated;
     }
 
     pub fn set_focus(&mut self, focused: bool) {
@@ -119,7 +125,7 @@ impl AboutView {
             .max(MIN_WIDTH * scale)
             .ceil() as u32;
         let lines = u32::try_from(self.lines.len()).unwrap_or(u32::MAX);
-        let height = StripView::height(scale)
+        let height = self.top(scale)
             + device(2.0 * PADDING_Y, scale)
             + lines.saturating_mul(pitch(cell.height, scale));
         Ok((width.max(StripView::min_width(scale)), height))
@@ -133,7 +139,7 @@ impl AboutView {
     ) -> Result<[Row<'_>; 3], Error> {
         let (width, height) = (area.width, area.height);
         let cell = fonts.cell(scale)?;
-        let top = StripView::height(scale);
+        let top = self.top(scale);
         let lines = u32::try_from(self.lines.len()).unwrap_or(u32::MAX);
         let pitch = pitch(cell.height, scale);
         let block = lines.saturating_mul(pitch);
@@ -202,7 +208,21 @@ impl AboutView {
                     color,
                 }));
         }
-        let strip = self.strip.row(fonts, scale, (area.x, area.y), width)?;
+        let strip = match self.decorated {
+            true => Row {
+                id: 0,
+                y: area.y,
+                damaged: true,
+                backgrounds: &[],
+                corners: &[],
+                rings: &[],
+                glyphs: &[],
+                decorations: &[],
+                graphs: &[],
+                samples: &[],
+            },
+            false => self.strip.row(fonts, scale, (area.x, area.y), width)?,
+        };
         let body = Row {
             id: 1,
             y: area.y + top as i32,
@@ -228,6 +248,13 @@ impl AboutView {
             samples: &[],
         };
         Ok([strip, body, notice])
+    }
+
+    fn top(&self, scale: f64) -> u32 {
+        match self.decorated {
+            true => 0,
+            false => StripView::height(scale),
+        }
     }
 
     fn line_width(&mut self, fonts: &mut Fonts, scale: f64, index: usize) -> Result<f64, Error> {
@@ -409,6 +436,35 @@ mod tests {
                 .iter()
                 .all(|glyph| glyph.color == light.about.foreground)
         );
+    }
+
+    // Exercises the About window without a strip of its own.
+    // Simulates KWin, which draws the title and the close button above the
+    // window, and then a compositor that takes its frame away again;
+    // skipped when fontconfig is missing.
+    #[test]
+    fn leaves_out_the_strip_in_the_frame_of_the_compositor() {
+        let Some(mut fonts) = fonts() else {
+            return;
+        };
+        let theme = Theme::gnome(ColorScheme::Dark, None, false);
+        let mut view = AboutView::new("About rappel", build(true), &theme);
+        let (width, height) = view.size(&mut fonts, 1.0).unwrap();
+        // The window is lower by the strip, and as wide.
+        view.set_decorated(true);
+        let lower = view.size(&mut fonts, 1.0).unwrap();
+        assert_eq!(lower, (width, height - 37));
+        // The strip draws nothing, and the lines start at the top.
+        let [strip, body, _] = view.rows(&mut fonts, 1.0, whole(lower)).unwrap();
+        assert!(strip.backgrounds.is_empty() && strip.glyphs.is_empty());
+        assert_eq!(body.y, 0);
+        assert!(!body.glyphs.is_empty());
+        // Without the frame of the compositor the strip is back.
+        view.set_decorated(false);
+        assert_eq!(view.size(&mut fonts, 1.0).unwrap(), (width, height));
+        let [strip, body, _] = view.rows(&mut fonts, 1.0, whole((width, height))).unwrap();
+        assert!(!strip.glyphs.is_empty());
+        assert_eq!(body.y, 37);
     }
 
     // Exercises the layout of the About window inside its surface.

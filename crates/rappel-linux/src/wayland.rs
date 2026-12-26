@@ -47,7 +47,7 @@ use smithay_client_toolkit::{
         },
         xdg::{
             XdgShell, XdgSurface,
-            window::{Window, WindowConfigure, WindowDecorations, WindowHandler},
+            window::{DecorationMode, Window, WindowConfigure, WindowDecorations, WindowHandler},
         },
     },
     shm::{
@@ -166,6 +166,7 @@ pub enum Event {
         maximized: bool,
         fullscreen: bool,
         tiled: bool,
+        decorated: bool,
     },
     Frame,
     Close,
@@ -200,7 +201,7 @@ pub enum Event {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum AboutEvent {
-    Configure { scale: f64 },
+    Configure { scale: f64, decorated: bool },
     Focus(bool),
     Pointer(PointerEvent),
     Key(KeyEvent),
@@ -262,6 +263,7 @@ struct State {
     maximized: bool,
     fullscreen: bool,
     tiled: bool,
+    decorated: bool,
     margin: u32,
     reach: u32,
     radius: u32,
@@ -288,18 +290,27 @@ struct AboutWindow {
     margin: u32,
     scale: f64,
     configured: bool,
+    decorated: bool,
     focused: bool,
     pressed: Option<u32>,
 }
 
 impl AboutWindow {
+    fn margin(&self) -> u32 {
+        match self.decorated {
+            true => 0,
+            false => self.margin,
+        }
+    }
+
     fn place(&self, compositor: &CompositorState) {
         let (width, height) = self.size;
+        let margin = self.margin();
         self.window
-            .set_window_geometry(self.margin, self.margin, width, height);
+            .set_window_geometry(margin, margin, width, height);
         let region = Region::new(compositor).ok();
         if let Some(region) = &region {
-            let at = self.margin as i32;
+            let at = margin as i32;
             region.add(at, at, width as i32, height as i32);
         }
         self.window
@@ -353,6 +364,7 @@ struct Drawn {
     maximized: bool,
     fullscreen: bool,
     tiled: bool,
+    decorated: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1021,6 +1033,7 @@ impl Platform {
             maximized: false,
             fullscreen: false,
             tiled: false,
+            decorated: false,
             margin: 0,
             reach: 0,
             radius: 0,
@@ -1116,9 +1129,11 @@ impl State {
                 Role::Layer(layer)
             }
             None => {
-                let window = self
-                    .xdg_shell
-                    .create_window(surface, WindowDecorations::None, qh);
+                let decorations = match self.band {
+                    Some(_) => WindowDecorations::None,
+                    None => WindowDecorations::RequestServer,
+                };
+                let window = self.xdg_shell.create_window(surface, decorations, qh);
                 window.set_app_id(self.app_id.clone());
                 window.set_title(self.title.clone());
                 if target.is_some() {
@@ -1164,7 +1179,7 @@ impl State {
             .map(|manager| manager.get_fractional_scale(&surface, qh, AboutScale));
         let window = self
             .xdg_shell
-            .create_window(surface, WindowDecorations::None, qh);
+            .create_window(surface, WindowDecorations::RequestServer, qh);
         window.set_app_id(self.app_id.clone());
         window.set_title(bounded(title).to_owned());
         let size = (width.max(1), height.max(1));
@@ -1184,6 +1199,7 @@ impl State {
             margin,
             scale,
             configured: false,
+            decorated: false,
             focused: false,
             pressed: None,
         };
@@ -1244,8 +1260,8 @@ impl State {
         surface.damage_buffer(0, 0, width, height);
         let (logical_width, logical_height) = about.size;
         about.viewport.set_destination(
-            (logical_width + 2 * about.margin) as i32,
-            (logical_height + 2 * about.margin) as i32,
+            (logical_width + 2 * about.margin()) as i32,
+            (logical_height + 2 * about.margin()) as i32,
         );
         about.window.commit();
         about.buffer = Some(buffer);
@@ -1346,7 +1362,7 @@ impl State {
     }
 
     fn margin(&self) -> u32 {
-        if self.band.is_some() || self.maximized || self.fullscreen {
+        if self.band.is_some() || self.maximized || self.fullscreen || self.decorated {
             0
         } else {
             self.margin
@@ -1370,10 +1386,15 @@ impl State {
             height,
             scale: self.scale,
             margin,
-            resizable: self.band.is_none() && !self.maximized && !self.fullscreen && !self.tiled,
+            resizable: self.band.is_none()
+                && !self.maximized
+                && !self.fullscreen
+                && !self.tiled
+                && !self.decorated,
             maximized: self.maximized,
             fullscreen: self.fullscreen,
             tiled: self.tiled,
+            decorated: self.decorated,
         };
         if self.drawn == Some(drawn) {
             return;
@@ -1393,6 +1414,7 @@ impl State {
             maximized: drawn.maximized,
             fullscreen: drawn.fullscreen,
             tiled: drawn.tiled,
+            decorated: drawn.decorated,
         });
     }
 
@@ -1461,9 +1483,15 @@ impl WindowHandler for State {
         if let Some(about) = &mut self.about
             && about.window == *window
         {
-            if !std::mem::replace(&mut about.configured, true) {
-                self.events
-                    .push(Event::About(AboutEvent::Configure { scale: about.scale }));
+            let decorated = configure.decoration_mode == DecorationMode::Server;
+            let first = !std::mem::replace(&mut about.configured, true);
+            if first || decorated != about.decorated {
+                about.decorated = decorated;
+                about.place(&self.compositor);
+                self.events.push(Event::About(AboutEvent::Configure {
+                    scale: about.scale,
+                    decorated,
+                }));
             }
             if configure.is_activated() != about.focused {
                 about.focused = configure.is_activated();
@@ -1491,6 +1519,7 @@ impl WindowHandler for State {
             || configure.is_tiled_right()
             || configure.is_tiled_top()
             || configure.is_tiled_bottom();
+        self.decorated = self.band.is_none() && configure.decoration_mode == DecorationMode::Server;
         self.resize(width, height);
         self.set_focused(configure.is_activated());
     }
@@ -2435,7 +2464,10 @@ impl AboutWindow {
         }
         self.scale = scale;
         if self.configured {
-            events.push(Event::About(AboutEvent::Configure { scale }));
+            events.push(Event::About(AboutEvent::Configure {
+                scale,
+                decorated: self.decorated,
+            }));
         }
     }
 }
@@ -2603,6 +2635,7 @@ mod tests {
             maximized: false,
             fullscreen: false,
             tiled,
+            decorated: false,
         }
     }
 
