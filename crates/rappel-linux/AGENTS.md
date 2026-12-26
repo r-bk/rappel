@@ -191,7 +191,10 @@ The root `AGENTS.md` applies; these invariants add to it.
   so that no change is lost, and calls `ReadAll` again whenever the portal
   starts again. A setting the portal lacks takes GNOME's default, logged at
   `info`, since many portals lack some; one whose value cannot be read takes
-  it with a warning. The binary gets every setting as an `Event::Desktop`:
+  it with a warning. The default fonts name those of Ubuntu before those
+  of GNOME, which Ubuntu does not install, and the terminal's ends in
+  `Monospace`, for a system with neither.
+  The binary gets every setting as an `Event::Desktop`:
   once after the first `ReadAll`, and again after each change of a value.
   The namespace `org.kde.VirtualKeyboard`, which only KDE's portal has, says
   that the desktop is Plasma (`Desktop::plasma`), and its `available` then

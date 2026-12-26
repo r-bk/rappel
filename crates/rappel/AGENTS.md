@@ -106,7 +106,7 @@ The binary (vision 6.1): it wires the library crates together. The root
   grayscale. A change sets up new `Fonts`, which lay out every row again,
   and resizes the grid. rappel takes new fonts only once it has measured
   their cells (`font::set_up`): a font that it cannot
-  draw leaves the terminal with its font, or at start with GNOME's default
+  draw leaves the terminal with its font, or at start with the default
   font, and is not tried again until the desktop names another one. The
   size of a font name outside the range of the `size` setting takes the
   nearest end of that range.
