@@ -164,6 +164,12 @@ The plan is done when:
       source <(rappel shell-integration bash)
   ```
 
+  In zsh the second line is `eval "$(rappel shell-integration zsh)"`. zsh
+  does not wait for the command of a `source <(command)`, and when that
+  command ends while zsh draws its first prompt, the prompt can get lost.
+  In a test it did in 43 of 29,616 starts, and with `eval` in none of
+  16,560.
+
 - In bash the script puts `D` with the status and `A` in `PS1` before
   the prompt and `B` after it, and `C` in `PS0`, as `vte.sh` does
   ([vte-marks]).
