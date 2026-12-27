@@ -5,6 +5,7 @@ use std::{
     os::unix::net::UnixStream,
     path::{Path, PathBuf},
     thread::{self, JoinHandle},
+    time::{Duration, Instant},
 };
 
 use common::{close, default_band, foreground, labwc_session, launch, lavapipe, logs, rgb, run};
@@ -155,6 +156,47 @@ fn toggles_the_band_on_labwc() {
     band.wait_focused(&mut session);
     // Another window takes the focus, and F12 gives it back to the band.
     let _client = open_reference(&mut session);
+    session.press_key(KEY_F12).unwrap();
+    band.wait_focused(&mut session);
+}
+
+// Exercises F12 held down on labwc, which starts rappel toggle again for
+// every repeat of the key and tells nobody when it comes up.
+// Simulates a user who hides the band and keeps the key down for longer than
+// the 600 ms after which labwc repeats it; then one who presses F12 twice
+// with about that time between the presses.
+#[test]
+#[ignore = "starts labwc; cargo xtask harness runs it"]
+fn takes_a_held_hotkey_as_one_press_on_labwc() {
+    logs();
+    let Some(mut session) = labwc_session(1, "height=\"80%\"", "") else {
+        return;
+    };
+    let mut band = Band::start(&mut session, 0);
+    let desktop = [band.desktop];
+    // The band hides on the press and stays hidden while the key repeats,
+    // and after its release.
+    session.hold_key(KEY_F12).unwrap();
+    band.wait_gone(&mut session, &desktop);
+    let stays_gone = |time: Duration| {
+        let start = Instant::now();
+        while start.elapsed() < time {
+            let color = band.color(&session).unwrap();
+            assert!(close(color, band.desktop), "{:?}", start.elapsed());
+        }
+    };
+    stays_gone(Duration::from_millis(1500));
+    session.release_key(KEY_F12).unwrap();
+    stays_gone(Duration::from_millis(500));
+    // The next press shows the band.
+    session.press_key(KEY_F12).unwrap();
+    band.wait_focused(&mut session);
+    // Of two presses that come as far apart as a press and its first repeat
+    // both count: the first hides the band and the second shows it.
+    let pressed = Instant::now();
+    session.press_key(KEY_F12).unwrap();
+    band.wait_gone(&mut session, &desktop);
+    thread::sleep(Duration::from_millis(600).saturating_sub(pressed.elapsed()));
     session.press_key(KEY_F12).unwrap();
     band.wait_focused(&mut session);
 }

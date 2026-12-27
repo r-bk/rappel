@@ -9,7 +9,7 @@ use std::{
     },
     task::{Poll, Waker},
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use smithay_client_toolkit::reexports::calloop::channel::{self, Channel, Sender};
@@ -46,7 +46,14 @@ pub enum Request {
     Restart(Option<u32>),
 }
 
-pub struct Requests(pub(crate) Channel<(Request, Option<String>, Option<Reply>)>);
+pub struct Requests(pub(crate) Channel<Call>);
+
+pub(crate) struct Call {
+    pub(crate) at: Instant,
+    pub(crate) request: Request,
+    pub(crate) token: Option<String>,
+    pub(crate) reply: Option<Reply>,
+}
 
 #[derive(Clone)]
 pub struct Reply(Arc<Asker>);
@@ -282,7 +289,7 @@ fn logged(e: BusError) -> Error {
 
 async fn serve(
     names: &Names,
-    sender: &Sender<(Request, Option<String>, Option<Reply>)>,
+    sender: &Sender<Call>,
     claimed: &mpsc::Sender<Result<bool, Error>>,
     stop: &Stop,
     gone: &mpsc::Sender<()>,
@@ -345,7 +352,7 @@ async fn answer(
     bus: &Connection,
     calls: &mut MessageStream,
     names: &Names,
-    sender: &Sender<(Request, Option<String>, Option<Reply>)>,
+    sender: &Sender<Call>,
     stop: &Stop,
 ) {
     let mut quitting = false;
@@ -362,6 +369,7 @@ async fn answer(
         if message.message_type() != Type::MethodCall {
             continue;
         }
+        let at = Instant::now();
         let header = message.header();
         let request = route(
             header.path().map(|path| path.as_str()),
@@ -387,7 +395,13 @@ async fn answer(
                 "rappel got the command to end"
             );
             let (reply, decision) = Reply::new();
-            if sender.send((*ending, token.clone(), Some(reply))).is_err() {
+            let call = Call {
+                at,
+                request: *ending,
+                token: token.clone(),
+                reply: Some(reply),
+            };
+            if sender.send(call).is_err() {
                 return;
             }
             if decide(&decision, stop).await == Leave::Quit {
@@ -415,7 +429,13 @@ async fn answer(
             Ok(call) => call,
         };
         tracing::info!(?request, token = token.is_some(), "rappel got a command");
-        if sender.send((request, token, None)).is_err() {
+        let call = Call {
+            at,
+            request,
+            token,
+            reply: None,
+        };
+        if sender.send(call).is_err() {
             return;
         }
     }

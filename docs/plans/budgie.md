@@ -60,6 +60,13 @@ work. These did not:
 5. **The desktop to install for.** `rappel install` sets up the desktop of
    the session. With `--unattended` the user can name one with `--desktop`,
    such as over ssh, where no session tells it (`docs/plans/install.md`).
+6. **A held F12.** labwc repeats a shortcut while its key is held, after 600
+   ms and then every 40 ms by default
+   ([keyboard.c](https://github.com/labwc/labwc/blob/0.9.3/src/input/keyboard.c#L554-L591)),
+   so F12 held for 2 seconds toggled rappel about 30 times and left it shown
+   or hidden by chance. The portals of GNOME and Plasma tell rappel when the
+   key comes up, and `rappel toggle` cannot know it. rappel finds the repeats
+   by their times instead (`docs/keyboard.md`, The hotkey).
 
 The session manager of Budgie runs without systemd
 (`budgie-session --builtin`,
@@ -84,6 +91,11 @@ only the entries whose name holds `custom`
   system, to learn whether the shortcut is there.
 - An install changes the settings of the desktop, which it did not do before.
   Every install in Budgie adds the shortcut when it is missing.
+- Where the compositor gives a repeat rate, as labwc does, a `rappel toggle`
+  that comes about the repeat delay after the last one, or less than 80 ms
+  after it, takes effect up to 250 ms later, 100 ms by default. It has no
+  effect when a third one follows meanwhile. GNOME Shell and KWin give a rate
+  of 0, so nothing changes there.
 - The install refuses a session of Budgie older than 10.10 for its version.
   Until now it took such a session for one of GNOME, and refused it only for
   X11 or for the version of GNOME Shell.
@@ -101,17 +113,16 @@ only the entries whose name holds `custom`
 | Change the shortcuts through the `gsettings` command      | Ubuntu Budgie installs it, and it needs no library. Without it the install says to add the shortcut by hand. The install reads the list again after the change, since the command succeeds also when dconf could not write                                                                                        |
 | Add the shortcut again when it is gone                    | Budgie leaves no trace of a shortcut that the user removed. A user who wants none can keep it without a key, which an upgrade leaves as it is                                                                                                                                                                     |
 | Show the entry in the settings of Budgie                  | The user can turn the start at login off there. The next `rappel install` turns it on again, as it enables the unit on the other desktops                                                                                                                                                                         |
+| Find a held F12 by the times of the toggles               | labwc can run a shortcut when its key comes up (`onRelease`), but Budgie writes the shortcuts of labwc and never sets that                                                                                                                                                                                        |
 | Find the band by a pixel and its focus by a key           | labwc lists no layer surface. A key that reaches the shell shows the focus as the user sees it                                                                                                                                                                                                                    |
 
 ## Limits
 
-- labwc repeats a shortcut while its key is held, after 600 ms and then
-  every 40 ms by default
-  ([keyboard.c](https://github.com/labwc/labwc/blob/0.9.3/src/input/keyboard.c#L554-L591)).
-  So F12 held for 2 seconds toggles rappel about 30 times and leaves it shown
-  or hidden by chance. A press shorter than the delay toggles once. The
-  portals of GNOME and Plasma tell rappel when the key comes up, and
-  `rappel toggle` cannot know it.
+- F12 that comes up between its first and its second repeat, so after 600 to
+  640 ms, still toggles twice (step 6).
+- F12 held while no rappel runs, as after Quit, can toggle twice: the start of
+  rappel delays the first toggle, so the first repeat comes too soon after it
+  to be found.
 - labwc takes the focus from the band when a window behind it closes. The
   hotkey gives it back.
 - The tests run at scale 1, on the monitors of 1280 x 720 that wlroots makes.
