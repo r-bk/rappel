@@ -55,6 +55,13 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   over that window. While any window is fullscreen, it also covers the
   notifications of the desktop.
 
+### Security
+
+- **Another program can no longer make rappel quit.** On Fedora, a program
+  in your desktop session could do that with a single D-Bus message, and
+  the programs in the tabs of rappel ended with it. Ubuntu was not
+  affected.
+
 ## [0.25.0] - 2026-12-26
 
 ### Added
