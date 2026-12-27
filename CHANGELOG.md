@@ -22,9 +22,7 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   ~/.local/bin/rappel toggle
   ```
 
-  Press F12 briefly: Budgie repeats a shortcut while you hold its key, and
-  each repeat shows or hides rappel again. `rappel uninstall` removes the
-  shortcut that the install added.
+  `rappel uninstall` removes the shortcut that the install added.
 - `rappel install --unattended` takes the desktop to install for, `gnome`,
   `plasma` or `budgie`. Over ssh rappel cannot see which one you use:
 
