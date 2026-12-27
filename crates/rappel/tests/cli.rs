@@ -894,6 +894,52 @@ fn installs_on_budgie() {
     fs::remove_dir_all(&scratch.dir).unwrap();
 }
 
+// Exercises rappel install on a system with more than one desktop.
+// Simulates a shell over ssh on a system with GNOME and Budgie, without
+// gsettings: without --desktop rappel names both, exits with failure and
+// writes nothing; for GNOME it leaves Budgie alone, and for Budgie it
+// writes the entry that starts rappel there.
+#[test]
+fn installs_for_the_desktop_that_the_user_names() {
+    let scratch = Scratch::new("install-desktop");
+    let budgie = scratch.dir.join("stubs/budgie-desktop");
+    fs::write(&budgie, "#!/bin/sh\necho 'budgie-desktop 10.10.2'\n").unwrap();
+    fs::set_permissions(&budgie, fs::Permissions::from_mode(0o755)).unwrap();
+    let install = |more: &[&str]| {
+        let args = [&["install", "--unattended"], more].concat();
+        scratch.run(Path::new(RAPPEL), &args, "")
+    };
+    // Without a name the install does not choose.
+    let output = install(&[]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let text = String::from_utf8(output.stderr).unwrap();
+    let wanted = "rappel: rappel supports more than one desktop of this system \
+                  (GNOME Shell and Budgie); name the one to install for with \
+                  --desktop gnome, plasma or budgie";
+    assert!(text.lines().any(|line| line == wanted), "{text}");
+    assert!(!scratch.home.join(".local").exists());
+    assert_eq!(scratch.calls(), "");
+    // For GNOME it changes nothing of Budgie.
+    let entry = scratch
+        .home
+        .join(".config/autostart/io.rbk.rappel-budgie.desktop");
+    let output = install(&["--desktop", "gnome"]);
+    assert!(output.status.success(), "{output:?}");
+    assert!(scratch.binary().is_file() && !entry.exists());
+    let text = String::from_utf8(output.stderr).unwrap();
+    assert!(!text.contains("Budgie"), "{text}");
+    // For Budgie it sets Budgie up.
+    let output = install(&["--desktop", "budgie"]);
+    assert!(output.status.success(), "{output:?}");
+    assert!(entry.is_file());
+    let text = String::from_utf8(output.stderr).unwrap();
+    assert!(
+        text.contains("cannot add F12 to the shortcuts of Budgie"),
+        "{text}"
+    );
+    fs::remove_dir_all(&scratch.dir).unwrap();
+}
+
 // Exercises rappel install outside the session of the desktop.
 // Simulates a shell over ssh, without XDG_CURRENT_DESKTOP,
 // XDG_SESSION_TYPE and WAYLAND_DISPLAY: rappel names what it found, and

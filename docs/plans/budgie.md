@@ -34,14 +34,14 @@ work. These did not:
    Wayland client. The tests cover the hotkey, the focus, the windows below
    the band, a fullscreen window, `hide-on-focus-loss`, a named monitor and
    the About window. The CI runs them every week with the others.
-2. **Start at login.** In a session of Budgie, `rappel install` writes
+2. **Start at login.** For Budgie (step 5), `rappel install` writes
    `~/.config/autostart/io.rbk.rappel-budgie.desktop`, or the same under
    `XDG_CONFIG_HOME`. The entry starts the systemd unit, and only in a
    session of Budgie. `rappel uninstall` removes it. In the virtual machine
    rappel ran within 2 seconds of the start of labwc, a logout ended it, and
    the next login started it again.
-3. **F12.** In a session of Budgie, `rappel install` adds a custom shortcut
-   that runs `rappel toggle`, next to those of the user:
+3. **F12.** For Budgie, `rappel install` adds a custom shortcut that runs
+   `rappel toggle`, next to those of the user:
    - It leaves F12 alone when another shortcut has it, a custom one or one
      that Budgie offers itself, and says to add a shortcut on another key.
    - It adds none when a custom shortcut already runs `rappel toggle`.
@@ -57,6 +57,9 @@ work. These did not:
    ([budgie-desktop.in](https://github.com/BuddiesOfBudgie/budgie-desktop/blob/v10.9.2/src/session/budgie-desktop.in)).
    The changelog records steps 2 to 4 together, since the install refused
    Budgie until then.
+5. **The desktop to install for.** `rappel install` sets up the desktop of
+   the session. With `--unattended` the user can name one with `--desktop`,
+   such as over ssh, where no session tells it (`docs/plans/install.md`).
 
 The session manager of Budgie runs without systemd
 (`budgie-session --builtin`,
@@ -75,14 +78,12 @@ only the entries whose name holds `custom`
 
 - Step 1 changes only the harness and the tests, so none in rappel.
 - `rappel install` writes the autostart entry and adds F12 from a session of
-  Budgie alone. A user who installs from another desktop runs it again in
-  Budgie.
+  Budgie, or with `--unattended` for Budgie. A user who installs from another
+  desktop runs it again in Budgie.
 - `rappel uninstall`, also with `--dry-run`, runs `gsettings` on every
   system, to learn whether the shortcut is there.
 - An install changes the settings of the desktop, which it did not do before.
   Every install in Budgie adds the shortcut when it is missing.
-- `rappel install` runs `budgie-desktop --version` on every system, to learn
-  whether rappel supports its Budgie.
 - The install refuses a session of Budgie older than 10.10 for its version.
   Until now it took such a session for one of GNOME, and refused it only for
   X11 or for the version of GNOME Shell.
@@ -95,7 +96,7 @@ only the entries whose name holds `custom`
 | Drive labwc through its Wayland protocols                 | It has no scripts as GNOME Shell and KWin have, and the protocols need no other program                                                                                                                                                                                                                           |
 | Take `wayland-protocols-wlr` and `wayland-protocols-misc` | They hold the bindings of these protocols, are MIT-licensed, and smithay-client-toolkit already brings them                                                                                                                                                                                                       |
 | Start the unit from the autostart entry, not rappel       | The unit starts rappel again after a crash and after `rappel restart`, as on the other desktops                                                                                                                                                                                                                   |
-| Set Budgie up only from a session of Budgie               | An install leaves a desktop alone that the user does not run, also when it is installed                                                                                                                                                                                                                           |
+| Set Budgie up only when the install is for Budgie         | An install leaves a desktop alone that the user does not run, also when it is installed                                                                                                                                                                                                                           |
 | Name the entry `io.rbk.rappel-budgie.desktop`             | A user who adds rappel to the autostart in the settings of Budgie gets a copy of its desktop file, `io.rbk.rappel.desktop` ([settings_autostart.vala](https://github.com/BuddiesOfBudgie/budgie-desktop/blob/v10.10.2/src/panel/settings/settings_autostart.vala#L53-L62)), and the install leaves that one alone |
 | Change the shortcuts through the `gsettings` command      | Ubuntu Budgie installs it, and it needs no library. Without it the install says to add the shortcut by hand. The install reads the list again after the change, since the command succeeds also when dconf could not write                                                                                        |
 | Add the shortcut again when it is gone                    | Budgie leaves no trace of a shortcut that the user removed. A user who wants none can keep it without a key, which an upgrade leaves as it is                                                                                                                                                                     |

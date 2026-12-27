@@ -92,10 +92,10 @@ carries a script that fetches it.
      graphical one (`XDG_CURRENT_DESKTOP`), a session other than X11
      (`XDG_SESSION_TYPE`), a Vulkan adapter, as the renderer asks wgpu
      for one, `libwayland-client`, as wayland-sys loads it, and
-     fontconfig, as `rappel-text` opens it. In a session of GNOME, of
-     Plasma or of Budgie only the version of that desktop counts, and
-     elsewhere one of the three is enough. When the system lacks only some
-     of the last three, it names the `sudo apt install` command that
+     fontconfig, as `rappel-text` opens it. Only the desktop that
+     `--desktop` names counts, or without it the one of the session, and
+     without both one of the three is enough. When the system lacks only
+     some of the last three, it names the `sudo apt install` command that
      adds them on Ubuntu and the `sudo dnf install` command that adds them
      on Fedora, and runs neither.
    - Unless given `--unattended`, it then checks that it runs in a
@@ -106,6 +106,12 @@ carries a script that fetches it.
      `WAYLAND_DISPLAY` names, found as libwayland-client finds it. Else
      it names what it found and `--unattended`, and writes nothing.
      `--unattended` serves an install over ssh or from a script.
+   - It installs for one desktop: the one of the session, or, with
+     `--unattended`, the one that `--desktop gnome`, `plasma` or `budgie`
+     names, which counts over the session. The named one has to be there
+     and new enough too. Without a session and without `--desktop`, it
+     takes the only desktop of the system that rappel supports. When there
+     are several, it names them and `--desktop`, and writes nothing.
    - Unless given `--allow-downgrade`, it then runs `rappel version` of
      the copy in `~/.local/bin`, and refuses, before it writes anything,
      when that copy is newer than itself. It names both versions and
@@ -118,11 +124,11 @@ carries a script that fetches it.
      service file, the systemd user unit, the two icons, and the
      completion script of the shell that runs the command when that is
      bash or fish, and of the other when an earlier install left it.
-     In a session of Budgie it also writes an autostart entry and adds a
-     shortcut on F12 (`docs/plans/budgie.md`). The files are built into
-     the binary. It copies the documents that lie next to the binary, as
-     in the archive of step 3, to `doc/rappel` of the data directory:
-     `LICENSE-MIT`, `LICENSE-APACHE`, `THIRD_PARTY_NOTICES.md` and
+     For Budgie it also writes an autostart entry and adds a shortcut on
+     F12 (`docs/plans/budgie.md`). The files are built into the binary. It
+     copies the documents that lie next to the binary, as in the archive
+     of step 3, to `doc/rappel` of the data directory: `LICENSE-MIT`,
+     `LICENSE-APACHE`, `THIRD_PARTY_NOTICES.md` and
      `THIRD_PARTY_LICENSES.md`. It writes each file beside its place,
      under its name with a dot before it and `.install` after it, and
      renames it over the old one. It updates the time of the icon
@@ -271,6 +277,9 @@ in a commit of its own.
 | Fail when the user manager fails, warn when only the start fails        | Without the enabled unit rappel never starts with the session. The unit asserts `WAYLAND_DISPLAY`, so over ssh or a tty, with `--unattended`, only the start fails, and the next graphical login starts rappel                                                                                                                                                                                                                                                   |
 | Reload the user manager before the first file too                       | `--unattended` serves scripts, and one that runs from cron or `su -` may have no user manager. The reload fails there, so nothing is written                                                                                                                                                                                                                                                                                                                     |
 | Check the session unless given `--unattended`                           | Chosen by the maintainer: a user usually runs the install in a terminal of the desktop that rappel serves, so the install can check more there, and an install over ssh or from a script says so with `--unattended`. The name follows the `--unattended` of the install script of oh-my-zsh ([install.sh](https://github.com/ohmyzsh/ohmyzsh/blob/master/tools/install.sh))                                                                                     |
+| Install for the desktop of the session                                  | Chosen by the maintainer. A program such as `budgie-desktop` shows that a desktop is installed, not that the user runs it, and the install changes the settings of Budgie                                                                                                                                                                                                                                                                                        |
+| Take `--desktop` with `--unattended` alone                              | Chosen by the maintainer. In a session the desktop is known. Over ssh nothing tells which one the user runs                                                                                                                                                                                                                                                                                                                                                      |
+| Refuse several desktops without `--desktop`                             | A choice by rappel could be the wrong one. A system with one desktop that rappel supports needs no name                                                                                                                                                                                                                                                                                                                                                          |
 | Connect to the socket of `WAYLAND_DISPLAY` with the standard library    | A set variable does not show that a compositor runs. The socket is found by the rule of wayland-client ([conn.rs](https://docs.rs/crate/wayland-client/0.31.15/source/src/conn.rs)), and a function of a path and a runtime directory can be tested without changing the environment                                                                                                                                                                             |
 | Refuse an X11 session even with `--unattended`                          | rappel is a Wayland client only (vision 3), so the unit would fail at every login of that session. Over ssh `XDG_SESSION_TYPE` is `tty` or unset, and passes ([pam_systemd](https://www.freedesktop.org/software/systemd/man/latest/pam_systemd.html))                                                                                                                                                                                                           |
 | Require `XDG_SESSION_TYPE` to be `wayland` unless given `--unattended`  | Chosen by the maintainer. GDM sets it for the session it starts ([gdm-session.c](https://gitlab.gnome.org/GNOME/gdm/-/blob/50.0/daemon/gdm-session.c#L2894-L2898)), and gnome-session hands it on to the user manager and so to rappel's tabs ([gsm-util.c](https://gitlab.gnome.org/GNOME/gnome-session/-/blob/50.0/gnome-session/gsm-util.c#L46-L52)). A session that logind does not know, such as a compositor started by hand from a tty, has none or `tty` |
@@ -336,6 +345,15 @@ in a commit of its own.
 - `rappel --help` and the completion scripts list `install` and
   `uninstall`.
 - `cargo xtask check` needs shellcheck (`CONTRIBUTING.md`).
+- `rappel install --unattended` outside a session refuses a system with
+  more than one desktop that rappel supports, unless given `--desktop`.
+  Until now it installed there.
+- The install runs the program of the desktop that it installs for, to learn
+  its version, and no longer those of the others. Without a session and
+  without `--desktop` it still runs all three.
+- In the session of another desktop, such as Sway, the install no longer
+  names the desktops that the system lacks too. With `--desktop` it installs
+  there.
 
 ## Limits
 
