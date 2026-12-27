@@ -118,8 +118,9 @@ use crate::{
     cover::Cover,
     desktop::{self, Desktop},
     errors::kind::*,
+    hold::{Hold, Step},
     icon::{self, Icon, Order},
-    instance::{Reply, Request, Requests},
+    instance::{Call, Reply, Request, Requests},
     keyboard::{Keys, Repeat},
     notify::{self, Notice, Outbox},
     opener::{self, Target},
@@ -283,6 +284,8 @@ struct State {
     about: Option<AboutWindow>,
     keys_to_about: bool,
     settling: Option<RegistrationToken>,
+    hold: Hold,
+    unsure: Option<String>,
     events: Vec<Event>,
 }
 
@@ -661,19 +664,29 @@ impl Platform {
         self.event_loop
             .handle()
             .insert_source(requests.0, |event, _, state| {
-                if let channel::Event::Msg((request, token, reply)) = event {
-                    state.events.push(match request {
-                        Request::Quit => Event::Quit { token, reply },
-                        Request::Restart(caller) => Event::Restart {
-                            token,
-                            reply,
-                            caller,
-                        },
-                        Request::Show | Request::Hide | Request::Toggle | Request::NewTab => {
-                            Event::Request { request, token }
-                        }
-                    });
-                }
+                let channel::Event::Msg(call) = event else {
+                    return;
+                };
+                let Call {
+                    at,
+                    request,
+                    token,
+                    reply,
+                } = call;
+                let event = match request {
+                    Request::Quit => Event::Quit { token, reply },
+                    Request::Restart(caller) => Event::Restart {
+                        token,
+                        reply,
+                        caller,
+                    },
+                    Request::Toggle => return state.toggle(at, token),
+                    Request::Show | Request::Hide | Request::NewTab => {
+                        Event::Request { request, token }
+                    }
+                };
+                state.end_wait();
+                state.events.push(event);
             })
             .map_err(|error| {
                 tracing::warn!(%error, "cannot add the commands to the event loop");
@@ -1084,6 +1097,8 @@ impl Platform {
             about: None,
             keys_to_about: false,
             settling: None,
+            hold: Hold::default(),
+            unsure: None,
             events: Vec::new(),
         };
         let hidden = state.band.is_some() && options.hidden;
@@ -1136,6 +1151,41 @@ impl State {
                 self.events.push(Event::FileChanged);
             }
         }
+    }
+
+    fn toggle(&mut self, at: Instant, token: Option<String>) {
+        let keyboard = self.keyboard.as_ref();
+        let repeat = keyboard.and_then(|keyboard| keyboard.keys.repeat_info());
+        match self.hold.toggle(at, repeat) {
+            Step::Toggle => self.push_toggle(token),
+            Step::Wait(wait) => {
+                self.unsure = token;
+                let timer = Timer::from_duration(wait);
+                let waits = self.handle.insert_source(timer, |_, _, state| {
+                    state.handle.insert_idle(State::end_wait);
+                    TimeoutAction::Drop
+                });
+                if let Err(error) = waits {
+                    tracing::warn!(%error, "cannot wait for the repeats of a held key");
+                    self.end_wait();
+                }
+            }
+            Step::Skip => self.unsure = None,
+        }
+    }
+
+    fn end_wait(&mut self) {
+        if self.hold.waited() {
+            let token = self.unsure.take();
+            self.push_toggle(token);
+        }
+    }
+
+    fn push_toggle(&mut self, token: Option<String>) {
+        self.events.push(Event::Request {
+            request: Request::Toggle,
+            token,
+        });
     }
 
     fn map(&mut self) {

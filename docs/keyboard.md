@@ -939,9 +939,29 @@ keeps running without the hotkey:
 
 The portals of Budgie have no GlobalShortcuts. There `rappel install` adds a
 custom shortcut on F12 that runs `rappel toggle` (`docs/plans/budgie.md`),
-and the compositor starts that command for each press. It also starts it for
-every repeat of a held key, so a hotkey that is held for longer than the
-repeat delay toggles again and again.
+and the compositor starts that command for each press. labwc, the compositor
+of Budgie, also starts it for every repeat of a held key, and tells nobody
+when the key comes up
+([keyboard.c](https://github.com/labwc/labwc/blob/0.9.3/src/input/keyboard.c#L554-L591)).
+So rappel finds a held key by the times at which the toggles come (`Hold` in
+`crates/rappel-linux/src/hold.rs`), with the delay and the rate that the
+compositor gives in `repeat_info`:
+
+1. A toggle that comes about the delay after the last press, from two thirds
+   to four thirds of it, may be the first repeat or a new press. So may one
+   that comes less than 80 ms after it, as the repeats do when rappel missed
+   the first. rappel waits for two and a half repeats, which is 100 ms at
+   the 25 repeats a second of labwc, at least 100 ms and at most 250 ms. So
+   it finds no held key at four repeats a second or fewer.
+2. When another toggle comes meanwhile, the key is held. rappel drops both,
+   and each later one until none comes for twice that wait.
+3. When none comes, it was a press, and rappel toggles then.
+
+A key that comes up between its first and its second repeat still toggles
+twice. Where the compositor gives a rate of 0, as GNOME Shell (part 6) and
+KWin do
+([keyboard.cpp](https://invent.kde.org/plasma/kwin/-/blob/v6.6.4/src/wayland/keyboard.cpp#L72-L84)),
+rappel takes every toggle.
 
 The same toggle comes from `rappel toggle`, which a custom shortcut of
 GNOME can run in place of the portal's (vision 8.5). That process calls
@@ -949,9 +969,9 @@ GNOME can run in place of the portal's (vision 8.5). That process calls
 session bus, with the token of its environment if it has one, and exits
 (`forward` in `crates/rappel-linux/src/instance.rs`). The running rappel
 answers the call, then hands the request to the main loop as the hotkey's
-(`claim` in the same file). A custom shortcut passes no token, so a band
-that shows behind another window gets a new window, which GNOME Shell
-gives the focus (vision 8.4). When no rappel runs, the session bus starts
+(`claim` in the same file), where the repeats of a held key are dropped. A
+custom shortcut passes no token, so a band that shows behind another window
+gets a new window, which GNOME Shell gives the focus (vision 8.4). When no rappel runs, the session bus starts
 `rappel run` through rappel's D-Bus service file, by way of its
 systemd user unit where the bus can, and hands it the call.
 

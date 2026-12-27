@@ -164,6 +164,13 @@ The root `AGENTS.md` applies; these invariants add to it.
   `rappel toggle` does. `ActivateAction` of `org.freedesktop.Application`
   runs the actions `toggle` and `quit` of the desktop file as the commands
   of the same name.
+- The toggles of the commands pass `Hold` (`hold.rs`), which drops those of
+  a held key where the compositor repeats shortcuts, as labwc does. The
+  hotkey of the portal does not, since the portal tells when the key comes
+  up. A toggle that may be a repeat waits on a timer of the event loop. The
+  end of the wait is an idle callback, so that a repeat that already came is
+  seen first, and another command ends the wait, so that both take effect in
+  their order.
 - `claim` opens the stream of incoming calls before it asks for the name
   with `DO_NOT_QUEUE`, so no call to the object is lost. It answers each
   call by hand, without zbus's `ObjectServer`, and only then hands the

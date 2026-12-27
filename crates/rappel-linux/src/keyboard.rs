@@ -129,6 +129,10 @@ impl Keys {
             });
     }
 
+    pub(crate) fn repeat_info(&self) -> Option<(Duration, Duration)> {
+        self.repeat
+    }
+
     pub(crate) fn repeat_after(&self, code: u32) -> Option<(Duration, Duration)> {
         self.layout
             .as_ref()?
