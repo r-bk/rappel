@@ -1601,12 +1601,14 @@ does on Wayland: through the Settings portal, with `ReadAll` and the
   - `rappel install` checks that rappel supports the system and, unless
     given `--unattended`, that it runs in a GNOME, KDE Plasma or Budgie
     session on Wayland, and, unless given `--allow-downgrade`, that the rappel
-    it replaces is not newer, then installs the binary that runs it into
+    it replaces is not newer. It then installs the binary that runs it into
     the user's home, with its desktop file, D-Bus service file, user
     unit, icons and the completion script of the shell that runs it,
-    and, in a session of Budgie, an entry that starts the unit there,
-    creates the directory of `config.kdl` (15), and starts its unit when
-    the unit is not active (M14)
+    and, for Budgie, an entry that starts the unit there. The desktop is
+    the one of the session. With `--unattended` it is the one that
+    `--desktop` names, and without a name or a session the only one that
+    rappel supports. It creates the directory of `config.kdl` (15), and
+    starts its unit when the unit is not active (M14)
   - `rappel uninstall` removes the hooks of Claude Code and what the
     install wrote, but leaves `config.kdl` and the saved tabs, with their
     directories, and a running rappel alone. Given `--purge`, it removes

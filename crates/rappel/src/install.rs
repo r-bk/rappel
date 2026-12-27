@@ -13,7 +13,7 @@ use clap_complete::Shell;
 use rustix::process::{Uid, geteuid};
 
 use crate::{
-    args,
+    args::{self, DesktopName},
     budgie::{self, Added},
     busy::SHELLS,
     claude,
@@ -64,6 +64,7 @@ const BUDGIE: Desktop = Desktop {
 const X11: &str = "x11";
 const WAYLAND: &str = "wayland";
 
+#[derive(Debug, PartialEq)]
 struct Desktop {
     session: &'static str,
     title: &'static str,
@@ -94,9 +95,6 @@ struct Found {
 
 #[derive(Debug, Default, PartialEq)]
 struct System {
-    gnome: Option<String>,
-    plasma: Option<String>,
-    budgie: Option<String>,
     desktop: Option<OsString>,
     session: Option<OsString>,
     display: Option<OsString>,
@@ -106,16 +104,22 @@ struct System {
     gpu: bool,
 }
 
-pub fn install(allow_downgrade: bool, unattended: bool) -> Result<(), CommandError<'static>> {
+pub fn install(
+    allow_downgrade: bool,
+    unattended: bool,
+    desktop: Option<DesktopName>,
+) -> Result<(), CommandError<'static>> {
     user(geteuid())?;
     let system = System::read();
-    let unsupported = unsupported(&system);
-    if !unsupported.is_empty() {
-        return CommandError::Unsupported {
-            missing: unsupported.join(", "),
+    let supported = match supported(&system, desktop.map(Desktop::named), Desktop::read) {
+        Ok(supported) => supported,
+        Err(missing) => {
+            return CommandError::Unsupported {
+                missing: missing.join(", "),
+            }
+            .into();
         }
-        .into();
-    }
+    };
     if let Some(error) = lacking(&system) {
         return error.into();
     }
@@ -126,6 +130,12 @@ pub fn install(allow_downgrade: bool, unattended: bool) -> Result<(), CommandErr
         }
         .into();
     }
+    let [desktop] = supported[..] else {
+        return CommandError::InstallAmbiguous {
+            found: titles(&supported),
+        }
+        .into();
+    };
     let places = Places::from_env()?;
     let own = env::current_exe().map_err(|error| CommandError::InstallUnplaced { error })?;
     let binary = places.binary();
@@ -147,7 +157,7 @@ pub fn install(allow_downgrade: bool, unattended: bool) -> Result<(), CommandErr
     let new_bin = !places.bin.is_dir();
     let services = places.data.join(SERVICES);
     let new_services = !services.is_dir();
-    let budgie = BUDGIE.serves(system.desktop.as_deref().unwrap_or_default());
+    let budgie = *desktop == BUDGIE;
     systemctl(&["daemon-reload"])?;
     write(&places, &own, shell, budgie, |path| {
         let _ = crate::print(&format!("installed {}\n", path.display()));
@@ -500,6 +510,20 @@ impl Found {
 }
 
 impl Desktop {
+    fn named(name: DesktopName) -> &'static Desktop {
+        match name {
+            DesktopName::Gnome => &GNOME,
+            DesktopName::Plasma => &PLASMA,
+            DesktopName::Budgie => &BUDGIE,
+        }
+    }
+
+    fn running(sessions: &OsStr) -> Option<&'static Desktop> {
+        [&BUDGIE, &GNOME, &PLASMA]
+            .into_iter()
+            .find(|desktop| desktop.serves(sessions))
+    }
+
     fn read(&self) -> Option<String> {
         Command::new(self.program)
             .arg("--version")
@@ -550,9 +574,6 @@ impl System {
             )
         });
         System {
-            gnome: GNOME.read(),
-            plasma: PLASMA.read(),
-            budgie: BUDGIE.read(),
             desktop: env::var_os("XDG_CURRENT_DESKTOP"),
             session: env::var_os("XDG_SESSION_TYPE"),
             display,
@@ -595,33 +616,50 @@ fn numbers(version: &str) -> Option<[u64; 3]> {
     parts.next().is_none().then_some(numbers)
 }
 
-fn unsupported(system: &System) -> Vec<String> {
-    let gnome = GNOME.lacking(system.gnome.as_deref());
-    let plasma = PLASMA.lacking(system.plasma.as_deref());
-    let budgie = BUDGIE.lacking(system.budgie.as_deref());
+fn supported(
+    system: &System,
+    wanted: Option<&'static Desktop>,
+    read: impl Fn(&Desktop) -> Option<String>,
+) -> Result<Vec<&'static Desktop>, Vec<String>> {
     let sessions = system.desktop.as_deref().unwrap_or_default();
     let mut missing = Vec::new();
-    if BUDGIE.serves(sessions) {
-        missing.extend(budgie);
-    } else if GNOME.serves(sessions) {
-        missing.extend(gnome);
-    } else if PLASMA.serves(sessions) {
-        missing.extend(plasma);
-    } else {
-        if let (Some(gnome), Some(plasma), Some(budgie)) = (gnome, plasma, budgie) {
-            missing.push(format!("{gnome} or {plasma} or {budgie}"));
-        }
-        if !sessions.is_empty() {
+    let candidates = match wanted.or_else(|| Desktop::running(sessions)) {
+        Some(desktop) => vec![desktop],
+        None if sessions.is_empty() => vec![&GNOME, &PLASMA, &BUDGIE],
+        None => {
             missing.push(format!(
                 "a GNOME, KDE Plasma or Budgie session (found {})",
                 sessions.to_string_lossy()
             ));
+            Vec::new()
         }
+    };
+    let mut supported = Vec::new();
+    let mut lacking = Vec::new();
+    for desktop in candidates {
+        match desktop.lacking(read(desktop).as_deref()) {
+            None => supported.push(desktop),
+            Some(text) => lacking.push(text),
+        }
+    }
+    if supported.is_empty() && !lacking.is_empty() {
+        missing.push(lacking.join(" or "));
     }
     if system.session.as_deref() == Some(OsStr::new(X11)) {
         missing.push(format!("a Wayland session (found {X11})"));
     }
-    missing
+    match missing.is_empty() {
+        true => Ok(supported),
+        false => Err(missing),
+    }
+}
+
+fn titles(desktops: &[&Desktop]) -> String {
+    let titles: Vec<&str> = desktops.iter().map(|desktop| desktop.title).collect();
+    match &titles[..] {
+        [first @ .., last] if !first.is_empty() => format!("{} and {last}", first.join(", ")),
+        _ => titles.concat(),
+    }
 }
 
 fn lacking(system: &System) -> Option<CommandError<'static>> {
@@ -936,9 +974,6 @@ mod tests {
 
     fn system() -> System {
         System {
-            gnome: Some("GNOME Shell 51.0\n".to_owned()),
-            plasma: None,
-            budgie: None,
             desktop: Some("ubuntu:GNOME".into()),
             session: Some("wayland".into()),
             display: Some("wayland-0".into()),
@@ -1051,7 +1086,49 @@ mod tests {
         fs::remove_dir_all(&dir).unwrap();
     }
 
-    // Exercises what the check of the system names as unsupported.
+    type Programs<'a> = &'a [(&'a str, &'a str)];
+
+    const GNOME_51: (&str, &str) = ("gnome-shell", "GNOME Shell 51.0");
+    const GNOME_49: (&str, &str) = ("gnome-shell", "GNOME Shell 49.2");
+    const PLASMA_6: (&str, &str) = ("kwin_wayland", "kwin 6.6.7");
+    const BUDGIE_10: (&str, &str) = ("budgie-desktop", "budgie-desktop 10.10.2");
+
+    fn found(
+        system: &System,
+        wanted: Option<DesktopName>,
+        programs: Programs<'_>,
+    ) -> Result<String, Vec<String>> {
+        supported(system, wanted.map(Desktop::named), |desktop| {
+            programs
+                .iter()
+                .find(|(program, _)| *program == desktop.program)
+                .map(|(_, output)| format!("{output}\n"))
+        })
+        .map(|desktops| titles(&desktops))
+    }
+
+    fn missing(system: &System, programs: Programs<'_>) -> Vec<String> {
+        found(system, None, programs).unwrap_err()
+    }
+
+    fn session(desktop: &str) -> System {
+        System {
+            desktop: Some(desktop.into()),
+            ..system()
+        }
+    }
+
+    fn ssh() -> System {
+        System {
+            desktop: None,
+            session: Some("tty".into()),
+            display: None,
+            compositor: false,
+            ..system()
+        }
+    }
+
+    // Exercises the check of the system in a session of GNOME.
     // Simulates Ubuntu 26.04 with GNOME, the session of another desktop
     // that GNOME Shell also serves, a GNOME session on X11 with an older
     // GNOME Shell, a system without gnome-shell, and a gnome-shell that
@@ -1059,50 +1136,37 @@ mod tests {
     #[test]
     fn names_what_the_system_does_not_support() {
         // Ubuntu 26.04 with GNOME is supported.
-        assert!(unsupported(&system()).is_empty());
+        assert_eq!(found(&system(), None, &[GNOME_51]).unwrap(), "GNOME Shell");
         // GNOME Shell 50 is the oldest that rappel supports, and the
         // session of a desktop that names GNOME too is one of GNOME.
-        let oldest = System {
-            gnome: Some("GNOME Shell 50.alpha\n".to_owned()),
-            desktop: Some("GNOME-Classic:GNOME".into()),
-            ..system()
-        };
-        assert!(unsupported(&oldest).is_empty());
+        let oldest = [("gnome-shell", "GNOME Shell 50.alpha")];
+        let classic = found(&session("GNOME-Classic:GNOME"), None, &oldest);
+        assert_eq!(classic.unwrap(), "GNOME Shell");
         // An older GNOME Shell and X11 are both named, in this order.
-        let old = System {
-            gnome: Some("GNOME Shell 49.2\n".to_owned()),
+        let x11 = System {
             session: Some("x11".into()),
             ..system()
         };
         assert_eq!(
-            unsupported(&old),
+            missing(&x11, &[GNOME_49]),
             [
                 "GNOME Shell 50 or newer (found 49.2)",
                 "a Wayland session (found x11)",
             ]
         );
         // A GNOME session on X11 lacks only Wayland, which rappel needs.
-        let x11 = System {
-            session: Some("x11".into()),
-            ..system()
-        };
-        assert_eq!(unsupported(&x11), ["a Wayland session (found x11)"]);
+        assert_eq!(
+            missing(&x11, &[GNOME_51]),
+            ["a Wayland session (found x11)"]
+        );
         // No gnome-shell is named as such, and one that prints something
         // else as one without a version.
-        let none = System {
-            gnome: None,
-            ..system()
-        };
         assert_eq!(
-            unsupported(&none),
+            missing(&system(), &[]),
             ["GNOME Shell 50 or newer (found no gnome-shell)"]
         );
-        let other = System {
-            gnome: Some("gnome-shell 51\n".to_owned()),
-            ..system()
-        };
         assert_eq!(
-            unsupported(&other),
+            missing(&system(), &[("gnome-shell", "gnome-shell 51")]),
             ["GNOME Shell 50 or newer (found no version in gnome-shell --version)"]
         );
     }
@@ -1113,42 +1177,29 @@ mod tests {
     // kwin_wayland, and a system that has GNOME Shell too.
     #[test]
     fn names_what_a_plasma_session_does_not_support() {
-        let plasma = |version: Option<&str>| System {
-            gnome: None,
-            plasma: version.map(|version| format!("kwin {version}\n")),
-            desktop: Some("KDE".into()),
-            ..system()
-        };
+        let plasma = session("KDE");
         // Kubuntu 26.04, the oldest Plasma and a newer one are supported.
-        for version in ["6.6.7", "6.6.0", "6.10.0", "7.0.0"] {
-            assert!(unsupported(&plasma(Some(version))).is_empty(), "{version}");
+        for output in ["kwin 6.6.7", "kwin 6.6.0", "kwin 6.10.0", "kwin 7.0.0"] {
+            let found = found(&plasma, None, &[("kwin_wayland", output)]);
+            assert_eq!(found.unwrap(), "KDE Plasma", "{output}");
         }
         // An older one is not, nor is the beta of the oldest, which counts
         // as a release of the version before it.
         for version in ["6.5.90", "5.27.12"] {
             assert_eq!(
-                unsupported(&plasma(Some(version))),
+                missing(&plasma, &[("kwin_wayland", &format!("kwin {version}"))]),
                 [format!("KDE Plasma 6.6 or newer (found {version})")]
             );
         }
         // The GNOME Shell of the same system does not make up for a Plasma
         // that is missing or too old, since the session is Plasma's.
-        let both = System {
-            gnome: system().gnome,
-            ..plasma(None)
-        };
         assert_eq!(
-            unsupported(&both),
+            missing(&plasma, &[GNOME_51]),
             ["KDE Plasma 6.6 or newer (found no kwin_wayland)"]
         );
         // Nor does Plasma make up for an old GNOME Shell in its session.
-        let gnome = System {
-            gnome: Some("GNOME Shell 49.2\n".to_owned()),
-            desktop: Some("ubuntu:GNOME".into()),
-            ..plasma(Some("6.6.7"))
-        };
         assert_eq!(
-            unsupported(&gnome),
+            missing(&system(), &[GNOME_49, PLASMA_6]),
             ["GNOME Shell 50 or newer (found 49.2)"]
         );
     }
@@ -1160,93 +1211,110 @@ mod tests {
     // session of Budgie without budgie-desktop.
     #[test]
     fn names_what_a_budgie_session_does_not_support() {
-        let budgie = |version: &str| System {
-            gnome: None,
-            budgie: Some(format!("budgie-desktop {version}\n")),
-            desktop: Some("Budgie".into()),
-            ..system()
-        };
         // Ubuntu Budgie 26.04, the oldest Budgie and a newer one are
         // supported.
         for version in ["10.10.2", "10.10.0", "10.11.0", "11.0.0"] {
-            assert!(unsupported(&budgie(version)).is_empty(), "{version}");
+            let output = format!("budgie-desktop {version}");
+            let found = found(&session("Budgie"), None, &[("budgie-desktop", &output)]);
+            assert_eq!(found.unwrap(), "Budgie", "{version}");
         }
         // The GNOME Shell of the same system does not make up for an older
         // Budgie, although the session names GNOME as well. Such a session
         // runs on X11, which is named too.
         let old = System {
-            gnome: system().gnome,
-            desktop: Some("Budgie:GNOME".into()),
             session: Some("x11".into()),
-            ..budgie("10.9.2")
+            ..session("Budgie:GNOME")
         };
         assert_eq!(
-            unsupported(&old),
+            missing(
+                &old,
+                &[GNOME_51, ("budgie-desktop", "budgie-desktop 10.9.2")]
+            ),
             [
                 "Budgie 10.10 or newer (found 10.9.2)",
                 "a Wayland session (found x11)",
             ]
         );
         // Without budgie-desktop the program is named.
-        let none = System {
-            budgie: None,
-            ..budgie("")
-        };
         assert_eq!(
-            unsupported(&none),
+            missing(&session("Budgie"), &[]),
             ["Budgie 10.10 or newer (found no budgie-desktop)"]
         );
     }
 
-    // Exercises the check of the system outside a session of GNOME, of KDE
-    // Plasma and of Budgie.
-    // Simulates a shell over ssh, without a desktop, on a system with GNOME
-    // alone, with Plasma alone, with Budgie alone and with none of them; and
-    // a Sway session on a system with GNOME and on one with none.
+    // Exercises the choice of the desktop outside a session of GNOME, of
+    // KDE Plasma and of Budgie.
+    // Simulates a shell over ssh, without a desktop, on a system with one
+    // of the three, with an old one next to another, with several and with
+    // none; and a Sway session on a system with GNOME.
     #[test]
-    fn takes_any_desktop_outside_their_sessions() {
-        let kwin = || Some("kwin 6.6.7\n".to_owned());
-        let ssh = |gnome, plasma| System {
-            gnome,
-            plasma,
-            desktop: None,
-            session: Some("tty".into()),
-            display: None,
-            compositor: false,
-            ..system()
-        };
-        // Over ssh one of the three is enough, also next to an old other
-        // one.
-        assert!(unsupported(&ssh(system().gnome, None)).is_empty());
-        assert!(unsupported(&ssh(None, kwin())).is_empty());
-        let budgie = System {
-            budgie: Some("budgie-desktop 10.10.2\n".to_owned()),
-            ..ssh(None, None)
-        };
-        assert!(unsupported(&budgie).is_empty());
-        let old = Some("GNOME Shell 49.2\n".to_owned());
-        assert!(unsupported(&ssh(old, kwin())).is_empty());
+    fn takes_the_one_desktop_that_it_supports_outside_a_session() {
+        // Over ssh the one that rappel supports is taken, also next to an
+        // old other one.
+        let over_ssh = |programs: Programs<'_>| found(&ssh(), None, programs);
+        assert_eq!(over_ssh(&[GNOME_51]).unwrap(), "GNOME Shell");
+        assert_eq!(over_ssh(&[PLASMA_6]).unwrap(), "KDE Plasma");
+        assert_eq!(over_ssh(&[BUDGIE_10]).unwrap(), "Budgie");
+        assert_eq!(over_ssh(&[GNOME_49, PLASMA_6]).unwrap(), "KDE Plasma");
+        // Of several none is taken, and the install names them.
+        assert_eq!(
+            over_ssh(&[BUDGIE_10, GNOME_51]).unwrap(),
+            "GNOME Shell and Budgie"
+        );
+        assert_eq!(
+            over_ssh(&[GNOME_51, PLASMA_6, BUDGIE_10]).unwrap(),
+            "GNOME Shell, KDE Plasma and Budgie"
+        );
         // Without any, all three are named.
         let none = "GNOME Shell 50 or newer (found no gnome-shell) or \
                     KDE Plasma 6.6 or newer (found no kwin_wayland) or \
                     Budgie 10.10 or newer (found no budgie-desktop)";
-        assert_eq!(unsupported(&ssh(None, None)), [none]);
+        assert_eq!(over_ssh(&[]).unwrap_err(), [none]);
         // An empty XDG_CURRENT_DESKTOP counts as none.
         let empty = System {
             desktop: Some("".into()),
-            ..ssh(None, kwin())
+            ..ssh()
         };
-        assert!(unsupported(&empty).is_empty());
+        assert_eq!(found(&empty, None, &[PLASMA_6]).unwrap(), "KDE Plasma");
         // The session of another desktop is refused, whatever the system
         // has.
-        let session = "a GNOME, KDE Plasma or Budgie session (found sway)";
-        let sway = |gnome| System {
-            gnome,
-            desktop: Some("sway".into()),
+        assert_eq!(
+            missing(&session("sway"), &[GNOME_51]),
+            ["a GNOME, KDE Plasma or Budgie session (found sway)"]
+        );
+    }
+
+    // Exercises the desktop that the user names.
+    // Simulates a system with GNOME and Plasma over ssh, in a session of
+    // GNOME and in one of Sway, a desktop that is not installed or too old,
+    // and a session on X11.
+    #[test]
+    fn takes_the_desktop_that_the_user_names() {
+        let plasma = Some(DesktopName::Plasma);
+        // The name counts over every session, also over one of another
+        // desktop.
+        for system in [ssh(), system(), session("sway")] {
+            let found = found(&system, plasma, &[GNOME_51, PLASMA_6]);
+            assert_eq!(found.unwrap(), "KDE Plasma", "{system:?}");
+        }
+        // The desktop still has to be there and to be new enough, and
+        // another one does not make up for it.
+        let budgie = found(&ssh(), Some(DesktopName::Budgie), &[GNOME_51]);
+        assert_eq!(
+            budgie.unwrap_err(),
+            ["Budgie 10.10 or newer (found no budgie-desktop)"]
+        );
+        let gnome = found(&ssh(), Some(DesktopName::Gnome), &[GNOME_49, PLASMA_6]);
+        assert_eq!(gnome.unwrap_err(), ["GNOME Shell 50 or newer (found 49.2)"]);
+        // X11 is refused all the same.
+        let x11 = System {
+            session: Some("x11".into()),
             ..system()
         };
-        assert_eq!(unsupported(&sway(system().gnome)), [session]);
-        assert_eq!(unsupported(&sway(None)), [none, session]);
+        assert_eq!(
+            found(&x11, plasma, &[PLASMA_6]).unwrap_err(),
+            ["a Wayland session (found x11)"]
+        );
     }
 
     // Exercises the message that names the packages of the libraries that

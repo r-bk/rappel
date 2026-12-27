@@ -3,7 +3,7 @@ use std::{
     path::PathBuf,
 };
 
-use clap::{Args, CommandFactory, Parser, Subcommand};
+use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum};
 use clap_complete::Shell;
 use rappel_text::RasterKind;
 
@@ -66,6 +66,13 @@ pub enum Command {
         allow_downgrade: bool,
         #[arg(long, help = "Install from outside the desktop session")]
         unattended: bool,
+        #[arg(
+            long,
+            value_name = "DESKTOP",
+            requires = "unattended",
+            help = "Install for this desktop"
+        )]
+        desktop: Option<DesktopName>,
     },
     #[command(about = "Uninstall rappel")]
     Uninstall {
@@ -74,6 +81,13 @@ pub enum Command {
         #[arg(long, help = "Print what the uninstall removes and change nothing")]
         dry_run: bool,
     },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, ValueEnum)]
+pub enum DesktopName {
+    Gnome,
+    Plasma,
+    Budgie,
 }
 
 #[derive(Clone, Debug, PartialEq, Subcommand)]
@@ -338,13 +352,15 @@ mod tests {
     // Exercises the commands that install rappel and remove it.
     // Simulates the command of a release, whose script runs rappel
     // install, one that installs an older release over a newer one, one
-    // that runs over ssh, and users who remove rappel, without their
-    // settings and with them, or who first look at what goes.
+    // that runs over ssh, alone and with the desktop to install for, and
+    // users who remove rappel, without their settings and with them, or who
+    // first look at what goes.
     #[test]
     fn reads_the_install_commands() {
         let install = |allow_downgrade, unattended| Command::Install {
             allow_downgrade,
             unattended,
+            desktop: None,
         };
         assert_eq!(command(&["install"]), install(false, false));
         assert_eq!(
@@ -352,6 +368,26 @@ mod tests {
             install(true, false)
         );
         assert_eq!(command(&["install", "--unattended"]), install(false, true));
+        // Each desktop that rappel supports has a name.
+        for (name, desktop) in [
+            ("gnome", DesktopName::Gnome),
+            ("plasma", DesktopName::Plasma),
+            ("budgie", DesktopName::Budgie),
+        ] {
+            assert_eq!(
+                command(&["install", "--unattended", "--desktop", name]),
+                Command::Install {
+                    allow_downgrade: false,
+                    unattended: true,
+                    desktop: Some(desktop),
+                }
+            );
+        }
+        // In a session its desktop counts, so --desktop needs --unattended.
+        assert_eq!(
+            kind(&["install", "--desktop", "gnome"]),
+            ErrorKind::MissingRequiredArgument
+        );
         let uninstall = |purge, dry_run| Command::Uninstall { purge, dry_run };
         assert_eq!(command(&["uninstall"]), uninstall(false, false));
         assert_eq!(command(&["uninstall", "--purge"]), uninstall(true, false));

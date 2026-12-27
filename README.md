@@ -57,11 +57,20 @@ wget -nv -O- https://github.com/r-bk/rappel/releases/download/0.20.0/install.sh 
 
 To install over ssh or from a script, outside the session, give the
 install `--unattended`. It then needs no graphical session, but still
-refuses the session of another desktop and an X11 session. rappel starts
-at the next login if it cannot start now:
+refuses an X11 session, and the session of another desktop unless you name
+one with `--desktop`. rappel starts at the next login if it cannot start
+now:
 
 ```sh
 wget -nv -O- https://github.com/r-bk/rappel/releases/latest/download/install.sh | sh -s -- --unattended
+```
+
+Outside a session, on a system with more than one desktop that rappel
+supports, name yours with `--desktop gnome`, `--desktop plasma` or
+`--desktop budgie`:
+
+```sh
+wget -nv -O- https://github.com/r-bk/rappel/releases/latest/download/install.sh | sh -s -- --unattended --desktop budgie
 ```
 
 ### Check an archive

@@ -237,7 +237,8 @@ fn main() -> ExitCode {
         Command::Install {
             allow_downgrade,
             unattended,
-        } => install::install(*allow_downgrade, *unattended),
+            desktop,
+        } => install::install(*allow_downgrade, *unattended, *desktop),
         Command::Uninstall { purge, dry_run } => install::uninstall(*purge, *dry_run),
     };
     exit_code(done)

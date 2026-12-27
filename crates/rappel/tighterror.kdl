@@ -127,6 +127,10 @@ module errors {
             spec { format "this shell is not in a GNOME, KDE Plasma or Budgie session on Wayland ({found}); run rappel install in a terminal of that session, or give it --unattended to install for the next login" }
             field found type="String"
         }
+        error INSTALL_AMBIGUOUS display="rappel supports more than one desktop of this system" {
+            spec { format "rappel supports more than one desktop of this system ({found}); name the one to install for with --desktop gnome, plasma or budgie" }
+            field found type="String"
+        }
         error INSTALL_NEWER display="the installed rappel is newer than this one" {
             spec { format "the installed rappel {installed} is newer than this rappel {own}; give rappel install --allow-downgrade to replace it" }
             field installed type="String"

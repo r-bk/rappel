@@ -769,8 +769,12 @@ The binary (vision 6.1): it wires the library crates together. The root
   refuses root, checks the system before it writes anything, refuses to
   replace a newer rappel in `~/.local/bin` unless given
   `--allow-downgrade`, and starts the unit when the unit is not active.
-  In a session of Budgie it also writes the autostart entry of `data/`,
-  which starts the unit in such a session alone, and adds F12 to the custom
+  It installs for one desktop (`supported`): the one of the session, or,
+  with `--unattended`, the one that `--desktop` names, else the only one
+  that the system has and rappel supports. The program of a desktop runs
+  only to tell its version.
+  For Budgie it also writes the autostart entry of `data/`, which starts
+  the unit in a session of Budgie alone, and adds F12 to the custom
   shortcuts of Budgie through the `gsettings` command (`budgie.rs`). It
   never changes a shortcut that is there, and a shortcut that it cannot add
   is a note, not an error. The name of rappel's shortcut keeps `custom` in
