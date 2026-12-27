@@ -25,9 +25,19 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Press F12 briefly: Budgie repeats a shortcut while you hold its key, and
   each repeat shows or hides rappel again. `rappel uninstall` removes the
   shortcut that the install added.
+- `rappel install --unattended` takes the desktop to install for, `gnome`,
+  `plasma` or `budgie`. Over ssh rappel cannot see which one you use:
+
+  ```sh
+  rappel install --unattended --desktop budgie
+  ```
 
 ### Changed
 
+- `rappel install --unattended` over ssh stops on a system with more than
+  one desktop that rappel supports, and asks for `--desktop`. Until now it
+  installed when any of them was new enough. A system with only one needs no
+  `--desktop`.
 - The example of the `font` setting that `rappel config defaults` prints
   names Ubuntu Sans Mono at 13 points. Without the setting rappel still
   takes the font of the desktop.
