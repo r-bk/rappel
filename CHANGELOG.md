@@ -3,6 +3,16 @@
 What each release of rappel changes, for those who use it. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- You can drop files and text on rappel. It pastes them into the pane under
+  the pointer, with the paths of files quoted for the shell and followed by
+  a space, so that a drop of `my notes.txt` gives `'/home/me/my notes.txt'`.
+  A link gives its address. rappel leaves out a file whose name holds a
+  control character, such as a line break.
+
 ## [0.27.0] - 2026-12-28
 
 ### Added
