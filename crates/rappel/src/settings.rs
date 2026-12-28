@@ -128,7 +128,8 @@ appearance {
     // bright- before them. A color left out comes from the built-in theme
     // that based-on names, or without it from gnome-light or gnome-dark,
     // whichever suits the background, or the foreground when the theme
-    // gives no background. Remove the /- to set them.
+    // gives no background. Remove the /- to set them. rappel config theme
+    // nord prints a whole theme in this form.
     /-themes {
         theme "my-nord" {
             based-on "nord"

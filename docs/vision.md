@@ -1458,7 +1458,9 @@ does on Wayland: through the Settings portal, with `ReadAll` and the
   foreground when it gives no background. It is dark when its foreground is
   lighter than its background. A theme with the name of a built-in one takes
   its place, so that a built-in theme of a later release never replaces one
-  of the user's (`docs/plans/themes.md`).
+  of the user's (`docs/plans/themes.md`). `rappel config theme <name>`
+  prints a theme of either kind, with all of its colors, as `themes` takes
+  it.
 - The accent colors the cursor and the selection. The cursor takes the
   standalone accent color of the style
   ([adw-accent-color.c](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/adw-accent-color.c#L129-L151)).
@@ -1606,6 +1608,9 @@ does on Wayland: through the Settings portal, with `ReadAll` and the
   - `rappel run --window` opens a normal window, in a process of its own
   - `rappel run --config <path>` reads its settings from that file
   - `rappel config defaults` prints every setting with its default
+  - `rappel config theme <name>` prints a theme as the group `themes` takes
+    it. It reads the file for the user's own themes, and fails when the file
+    does not parse
   - `rappel info` prints the version, the commit and the build time, as
     seconds and as a local date, of the binary that runs it
   - `rappel version` prints the version alone, such as `0.4.0`

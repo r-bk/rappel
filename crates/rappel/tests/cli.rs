@@ -131,6 +131,84 @@ fn prints_the_defaults() {
     assert_eq!(config.problems(), vec![]);
 }
 
+// Exercises `rappel config theme` as a user runs it.
+// Simulates a user without a config file who prints a built-in theme, one
+// who prints a theme of their own over a built-in one, one who puts the
+// text into the group themes of the file, and ones who name a theme that
+// nobody has, whose file does not parse, and whose file is a directory.
+#[test]
+fn prints_a_theme() {
+    let scratch = std::env::temp_dir().join(format!("rappel-cli-theme-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&scratch);
+    let file = scratch.join("rappel").join("config.kdl");
+    let theme = |name: &str| {
+        rappel()
+            .env("XDG_CONFIG_HOME", &scratch)
+            .args(["config", "theme", name])
+            .output()
+            .unwrap()
+    };
+    // Without a file the built-in theme is printed with its 18 colors and
+    // without the groups around it, and nothing on stderr.
+    let output = theme("nord");
+    assert!(output.status.success(), "{output:?}");
+    assert!(output.stderr.is_empty(), "{output:?}");
+    let nord = String::from_utf8(output.stdout).unwrap();
+    assert!(
+        nord.starts_with(
+            "theme \"nord\" {\n    background \"#2e3440\"\n    foreground \"#d8dee9\"\n    black \"#3b4252\"\n"
+        ),
+        "{nord}"
+    );
+    assert!(
+        nord.ends_with("    bright-white \"#eceff4\"\n}\n"),
+        "{nord}"
+    );
+    assert_eq!(nord.matches('#').count(), 18, "{nord}");
+    // A theme of the user's own is printed with the colors of its base
+    // filled in.
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    let own =
+        "appearance {\n    themes { theme \"deep-sea\" based-on=\"nord\" red=\"#FF5C72\" }\n}\n";
+    fs::write(&file, own).unwrap();
+    let output = theme("deep-sea");
+    assert!(output.status.success(), "{output:?}");
+    let sea = nord
+        .replace("theme \"nord\"", "theme \"deep-sea\"")
+        .replace("    red \"#bf616a\"", "    red \"#ff5c72\"");
+    assert_eq!(String::from_utf8(output.stdout).unwrap(), sea);
+    // With the text in the group themes and one color changed, rappel finds
+    // the theme in the file.
+    let changed = nord.replace("#2e3440", "#000000");
+    let own = format!("appearance {{\n    themes {{\n{changed}    }}\n}}\n");
+    fs::write(&file, own).unwrap();
+    let output = theme("nord");
+    assert_eq!(String::from_utf8(output.stdout).unwrap(), changed);
+    // A name that nobody has fails, and the message holds the name.
+    let output = theme("sea");
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(output.stdout.is_empty(), "{output:?}");
+    let error = String::from_utf8(output.stderr).unwrap();
+    assert_eq!(error, "rappel: rappel has no theme \"sea\"\n");
+    // A file that does not parse fails, with the place of the mistake.
+    fs::write(&file, "appearance {\n    opacity \n").unwrap();
+    let output = theme("nord");
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(output.stdout.is_empty(), "{output:?}");
+    let error = String::from_utf8(output.stderr).unwrap();
+    let start = format!("rappel: {file:?} does not parse, at 1:");
+    assert!(error.starts_with(&start), "{error}");
+    // So does one that cannot be read, with the cause.
+    fs::remove_file(&file).unwrap();
+    fs::create_dir(&file).unwrap();
+    let output = theme("nord");
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let error = String::from_utf8(output.stderr).unwrap();
+    let start = format!("rappel: rappel cannot read {file:?}: ");
+    assert!(error.starts_with(&start), "{error}");
+    fs::remove_dir_all(&scratch).unwrap();
+}
+
 // Exercises `rappel version` as a user runs it.
 // Simulates a script that compares the installed version with another:
 // rappel prints the version alone and exits with success, without a
