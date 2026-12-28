@@ -83,7 +83,7 @@ What is wrong is reported at its place, as for every setting:
 | a theme with another character in its name | reports it, and leaves it out                    |
 | `theme` with a name that is in neither set | reports it, and keeps the default                |
 
-### 2. A command that prints a theme
+### 2. Commands that print a theme and list the names
 
 `rappel config theme <name>` prints one theme with all of its 18 colors, as
 the group `themes` of `config.kdl` takes it:
@@ -105,10 +105,19 @@ theme "nord" {
 - It finds a name as `theme` does: the themes of `config.kdl` first, then the
   built-in ones. A theme of the user's own comes with the colors of its
   `based-on` filled in, so that it can be given to others.
-- An unknown name fails.
+- An unknown name fails, and the error names the command that lists them.
 - It fails when `config.kdl` cannot be read or does not parse, because the
   file may hold a theme of that name.
 - It takes part in no session and logs nothing, as `config defaults`.
+
+`rappel config themes` lists the names, one on a line, so that the output
+goes into `grep` or a loop as it is:
+
+- The themes of `config.kdl` stand among the built-in ones in the order of
+  their names, since `theme` takes both. A theme with the name of a built-in
+  one comes once.
+- It fails on the same files as `rappel config theme`, because the list would
+  lack the themes of the file.
 
 ### 3. More built-in themes
 
@@ -152,7 +161,7 @@ Three draft pull requests, each stacked on the one before.
      colors, with the scheme worked out from the two main ones.
    - `rappel`: `Themes::read` reads `themes` before `theme`.
    - The printed defaults, vision 14.1 and 15, and the changelog.
-2. `rappel config theme`, with the changelog.
+2. `rappel config theme` and `rappel config themes`, with the changelog.
 3. The 35 built-in themes: `themes.rs` of `rappel-ui`, the names in
    `settings.rs`, `THIRD_PARTY_NOTICES.md`, the printed defaults, vision
    14.1 and the changelog.

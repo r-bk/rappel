@@ -184,12 +184,16 @@ fn prints_a_theme() {
     fs::write(&file, own).unwrap();
     let output = theme("nord");
     assert_eq!(String::from_utf8(output.stdout).unwrap(), changed);
-    // A name that nobody has fails, and the message holds the name.
+    // A name that nobody has fails, and the message holds the name and the
+    // command that lists the themes.
     let output = theme("sea");
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     assert!(output.stdout.is_empty(), "{output:?}");
     let error = String::from_utf8(output.stderr).unwrap();
-    assert_eq!(error, "rappel: rappel has no theme \"sea\"\n");
+    assert_eq!(
+        error,
+        "rappel: rappel has no theme \"sea\"; rappel config themes lists the ones it has\n"
+    );
     // A file that does not parse fails, with the place of the mistake.
     fs::write(&file, "appearance {\n    opacity \n").unwrap();
     let output = theme("nord");
@@ -205,6 +209,58 @@ fn prints_a_theme() {
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     let error = String::from_utf8(output.stderr).unwrap();
     let start = format!("rappel: rappel cannot read {file:?}: ");
+    assert!(error.starts_with(&start), "{error}");
+    fs::remove_dir_all(&scratch).unwrap();
+}
+
+// Exercises `rappel config themes` as a user runs it.
+// Simulates a user without a config file, one with three themes of their
+// own, of which one has the name of a built-in theme and one a line break
+// in its name, and one whose file does not parse.
+#[test]
+fn lists_the_themes() {
+    let scratch = std::env::temp_dir().join(format!("rappel-cli-themes-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&scratch);
+    let file = scratch.join("rappel").join("config.kdl");
+    let themes = || {
+        rappel()
+            .env("XDG_CONFIG_HOME", &scratch)
+            .args(["config", "themes"])
+            .output()
+            .unwrap()
+    };
+    // Without a file the built-in themes are listed in the order of their
+    // names, and nothing on stderr.
+    let output = themes();
+    assert!(output.status.success(), "{output:?}");
+    assert!(output.stderr.is_empty(), "{output:?}");
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(text.ends_with('\n'), "{text}");
+    let built_in: Vec<&str> = text.lines().collect();
+    assert!(built_in.is_sorted(), "{text}");
+    for name in ["gnome-dark", "gnome-light", "nord"] {
+        assert!(built_in.contains(&name), "{name}");
+    }
+    // The user's own themes are listed among them. The one with the name
+    // of a built-in theme comes once, and the one with a line break in its
+    // name is left out.
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    let own = "appearance {\n    themes {\n        theme \"my-nord\" based-on=\"nord\"\n        theme \"two\\nlines\" based-on=\"nord\"\n        theme \"nord\" red=\"#ff5c72\"\n    }\n}\n";
+    fs::write(&file, own).unwrap();
+    let output = themes();
+    assert!(output.status.success(), "{output:?}");
+    let mut wanted = built_in.clone();
+    wanted.push("my-nord");
+    wanted.sort_unstable();
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert_eq!(text.lines().collect::<Vec<_>>(), wanted);
+    // A file that does not parse fails, with the place of the mistake.
+    fs::write(&file, "appearance {\n    opacity \n").unwrap();
+    let output = themes();
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(output.stdout.is_empty(), "{output:?}");
+    let error = String::from_utf8(output.stderr).unwrap();
+    let start = format!("rappel: {file:?} does not parse, at 1:");
     assert!(error.starts_with(&start), "{error}");
     fs::remove_dir_all(&scratch).unwrap();
 }

@@ -112,6 +112,8 @@ pub enum ConfigCommand {
         #[arg(value_name = "NAME", help = "The theme to print")]
         name: String,
     },
+    #[command(about = "List the names of the themes")]
+    Themes,
 }
 
 #[derive(Clone, Debug, PartialEq, Subcommand)]
@@ -514,15 +516,21 @@ mod tests {
     }
 
     // Exercises the commands of rappel config.
-    // Simulates a user who asks for the defaults, and ones who ask for a
-    // theme of a plain name, and of one with capital letters, a digit and
-    // an underscore.
+    // Simulates a user who asks for the defaults, one who asks for the
+    // names of the themes, and ones who ask for a theme of a plain name,
+    // and of one with capital letters, a digit and an underscore.
     #[test]
     fn reads_the_config_commands() {
         assert_eq!(
             command(&["config", "defaults"]),
             Command::Config {
                 command: ConfigCommand::Defaults,
+            }
+        );
+        assert_eq!(
+            command(&["config", "themes"]),
+            Command::Config {
+                command: ConfigCommand::Themes,
             }
         );
         for name in ["nord", "Deep_Sea-2"] {
@@ -555,11 +563,12 @@ mod tests {
             kind(&["config", "theme"]),
             ErrorKind::MissingRequiredArgument
         );
-        // An argument after the command, a second theme, or config after an
-        // option, is a mistake.
-        let extra: [&[&str]; 3] = [
+        // An argument after the command, a second theme, a theme for the
+        // list, or config after an option, is a mistake.
+        let extra: [&[&str]; 4] = [
             &["config", "defaults", "--window"],
             &["config", "theme", "nord", "dracula"],
+            &["config", "themes", "nord"],
             &["--window", "config", "defaults"],
         ];
         for args in extra {

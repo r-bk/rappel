@@ -66,6 +66,15 @@ impl<'a> OwnThemes<'a> {
         own.map(|(_, palette)| ThemeChoice::Own(*palette))
             .or_else(|| built_in(name).map(ThemeChoice::BuiltIn))
     }
+
+    fn names(&self) -> Vec<&str> {
+        let own = self.0.iter().map(|(name, _)| *name);
+        let built_in = THEMES.iter().map(|(name, _)| *name);
+        let mut names: Vec<&str> = own.chain(built_in).collect();
+        names.sort_unstable();
+        names.dedup();
+        names
+    }
 }
 
 pub fn text<'a>(path: Option<&Path>, name: &'a str) -> Result<String, CommandError<'a>> {
@@ -73,6 +82,12 @@ pub fn text<'a>(path: Option<&Path>, name: &'a str) -> Result<String, CommandErr
     let themes = OwnThemes::read(&config.root().group("appearance"));
     let theme = themes.find(name).ok_or(CommandError::NoTheme { name })?;
     Ok(written(name, &theme.palette()))
+}
+
+pub fn list(path: Option<&Path>) -> Result<String, CommandError<'static>> {
+    let config = path.map(load).transpose()?.unwrap_or_default();
+    let themes = OwnThemes::read(&config.root().group("appearance"));
+    Ok(themes.names().join("\n") + "\n")
 }
 
 fn load<'a>(path: &Path) -> Result<Config, CommandError<'a>> {
