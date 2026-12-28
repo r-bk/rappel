@@ -64,6 +64,46 @@ impl<'a> Group<'a> {
         }
     }
 
+    pub fn named_groups(&self, kind: &str) -> Vec<(&'a str, Group<'a>)> {
+        let mut found: Vec<(&'a str, &'a KdlNode)> = Vec::new();
+        for node in self.named(kind) {
+            let offset = node.span().offset();
+            let Some(name) = name_of(node) else {
+                self.config.ask_setting(offset);
+                let message = format!(
+                    "{kind} takes one name of ASCII letters, digits, - and _, as in {kind} \"name\""
+                );
+                self.config.report(offset, message);
+                continue;
+            };
+            if let Some(at) = found.iter().position(|&(earlier, _)| earlier == name) {
+                let (_, earlier) = found.remove(at);
+                let ignored = earlier.span().offset();
+                self.config.ask_setting(ignored);
+                let kept = self.config.place(offset);
+                let message =
+                    format!("{kind} {name:?} is set again at {kept}, so this {kind} is ignored");
+                self.config.report(ignored, message);
+            }
+            self.config.ask_group(offset);
+            found.push((name, node));
+        }
+        found
+            .into_iter()
+            .map(|(name, node)| {
+                let scope = Scope {
+                    entries: node.entries(),
+                    children: node.children(),
+                };
+                let group = Group {
+                    config: self.config,
+                    scopes: vec![scope],
+                };
+                (name, group)
+            })
+            .collect()
+    }
+
     pub fn setting(&self, key: &str) -> Option<Value<'a>> {
         let found: Vec<Found<'a>> = self
             .scopes
@@ -192,6 +232,14 @@ fn nodes<'a>(scope: &Scope<'a>, name: &str) -> impl Iterator<Item = &'a KdlNode>
         .into_iter()
         .flat_map(KdlDocument::nodes)
         .filter(move |node| node.name().value() == name)
+}
+
+fn name_of(node: &KdlNode) -> Option<&str> {
+    let mut arguments = node.entries().iter().filter(|entry| entry.name().is_none());
+    let name = arguments.next()?.value().as_string()?;
+    let allowed = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_');
+    let fits = !name.is_empty() && name.chars().all(allowed);
+    (fits && arguments.next().is_none()).then_some(name)
 }
 
 fn single_argument(node: &KdlNode) -> Option<&KdlEntry> {

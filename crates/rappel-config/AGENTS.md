@@ -28,6 +28,13 @@ The config file, `config.kdl`, and the reader over its nodes (vision 6.1,
   the later one in the file is kept, and the earlier one gets a problem
   that names the place of the one kept. A kept value that is wrong reads as
   `None`, not as the value before it.
+- A name that the user gives is a value and never the name of a node, as in
+  `theme "my-nord"`. `Group::named_groups` gives every group of one kind
+  with its name, which is the one argument of its node. A name takes ASCII
+  letters, digits, `-` and `_` alone, so that a command can print it as it
+  is and a shell needs no quotes for it. A group with another name gets a
+  problem and is left out. Of two with the same name the later one in the
+  file is kept whole, and the earlier one gets a problem.
 - `Value::parsed` reads a string that the caller's parser accepts, and
   reports any other value at its place as the typed readers do, so that a
   crate can check a string that only it understands.

@@ -1,0 +1,24 @@
+sets {
+    set "My_set-1" size=11
+    set "twice" siez=12 {
+        size 12
+    }
+    set empty
+    set
+    set "one" "two" {
+        siez 14
+    }
+    set 15
+    set "wrong" {
+        siez 16
+    }
+    size 17
+}
+sets {
+    set "twice" size=13
+    set "" size=18
+    set "my set" siez=19
+    set "two\nlines"
+    set "\u{1b}[2J"
+    set "caf\u{e9}"
+}
