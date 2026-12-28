@@ -30,7 +30,7 @@ The name: to rappel is to descend on a rope, which is how the window arrives.
 | Notifications     | OSC 9 and OSC 777 desktop notifications, OSC 9;4 progress and OSC 7501 program status on the tab, the bell as a desktop notification while hidden, the end of a long command                                                                                 | 5.5         |
 | Output            | True color, styled and colored underlines, synchronized output (mode 2026), images through the kitty graphics protocol and iTerm2's inline images                                                                                                            | 7, 11       |
 | Dark and light    | Follows the system live, and tells programs through OSC 4, OSC 10/11 and mode 2031                                                                                                                                                                           | 14.1        |
-| Wayland           | A native client: fractional-scale, cursor-shape, xdg-activation, presentation-time, fifo and commit-timing, text-input-v3, blur through ext-background-effect                                                                                                | 8.1         |
+| Wayland           | A native client: fractional-scale, cursor-shape, xdg-activation, fifo and commit-timing, text-input-v3, blur through ext-background-effect                                                                                                                   | 8.1         |
 | Desktop           | The Settings portal (theme, accent, contrast, reduced motion, fonts), the GlobalShortcuts portal, a systemd scope per tab                                                                                                                                    | 8.5, 12, 14 |
 | Built in          | A GPU-drawn system monitor: CPU, memory, network, disk                                                                                                                                                                                                       | 13          |
 | Safety            | Rust, with unsafe code confined to one small crate. Dependencies checked for licenses and security advisories                                                                                                                                                | 6.3, 18     |
@@ -557,10 +557,9 @@ Used on Mutter 50 and 51, all listed as supported in
 - xdg-shell, subcompositor, viewporter, fractional-scale
 - single-pixel-buffer
 - xdg-activation, cursor-shape, primary-selection, xdg-system-bell
-- presentation-time, fifo, commit-timing. On the band, fifo and
-  commit-timing come only through Mesa's Vulkan drivers, which create both
-  for every surface they present to; a second one from rappel would be a
-  protocol error ([wsi_common_wayland.c](https://gitlab.freedesktop.org/mesa/mesa/-/blob/main/src/vulkan/wsi/wsi_common_wayland.c)).
+- fifo and commit-timing. On the band, they come only through Mesa's Vulkan
+  drivers, which create both for every surface they present to; a second
+  one from rappel would be a protocol error ([wsi_common_wayland.c](https://gitlab.freedesktop.org/mesa/mesa/-/blob/main/src/vulkan/wsi/wsi_common_wayland.c)).
 - text-input-v3, linux-dmabuf
 - [ext-background-effect](https://wayland.app/protocols/ext-background-effect-v1),
   for blur. It arrived in Mutter 51 and KWin 6.7. KWin removed its older
@@ -1717,15 +1716,15 @@ does on Wayland: through the Settings portal, with `ReadAll` and the
 
 Initial targets. M1 to M3 refine them with measurements.
 
-| What          | Target                                                                                                  | Measured as                                                                                  |
-| ------------- | ------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| Show          | as fast as remapping (8.4) allows                                                                       | time from the portal `Activated` signal to the first presented frame, from presentation-time |
-| Typing        | on par with foot and Alacritty on the same machine                                                      | key-to-photon latency                                                                        |
-| Throughput    | on par with foot and Alacritty                                                                          | vtebench, run as an external tool                                                            |
-| Frame pacing  | on par with foot and Alacritty                                                                          | frames a second that change while output floods the terminal                                 |
-| Hidden        | no wakeups of its own: no timers, no drawing                                                            | wakeup count                                                                                 |
-| Idle, visible | wakeups only for the cursor blink, until `cursor-blink-timeout` stops it, and the system monitor sample | wakeup count                                                                                 |
-| Memory        | scrollback stays under its cap                                                                          | resident memory per tab                                                                      |
+| What          | Target                                                                                                  | Measured as                                                          |
+| ------------- | ------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| Show          | as fast as remapping (8.4) allows                                                                       | time from the portal `Activated` signal to the first presented frame |
+| Typing        | on par with foot and Alacritty on the same machine                                                      | key-to-photon latency                                                |
+| Throughput    | on par with foot and Alacritty                                                                          | vtebench, run as an external tool                                    |
+| Frame pacing  | on par with foot and Alacritty                                                                          | frames a second that change while output floods the terminal         |
+| Hidden        | no wakeups of its own: no timers, no drawing                                                            | wakeup count                                                         |
+| Idle, visible | wakeups only for the cursor blink, until `cursor-blink-timeout` stops it, and the system monitor sample | wakeup count                                                         |
+| Memory        | scrollback stays under its cap                                                                          | resident memory per tab                                              |
 
 On par means doing at least as well as the faster of foot and Alacritty,
 by the median of three runs in the harness, with vtebench at the grid of
