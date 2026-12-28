@@ -1,0 +1,112 @@
+# The website
+
+Status: done.
+
+## Why
+
+The maintainer asked for a website of rappel on GitHub Pages (2026-12-28).
+Until now the README was the only page about rappel, and it shows no
+picture of it.
+
+## What
+
+One pull request:
+
+1. **site: add the website of rappel.** One page in `site/`, plain HTML,
+   CSS and JavaScript. Its theme is the keyboard and type:
+   - The page opens on a keyboard in the dark. Its red `F12` key drops the
+     terminal and pulls it up, and the terminal lights the keys.
+   - One letter fills the screen, lamp by lamp. Scrolling pulls back until
+     the whole terminal shows.
+   - The reader types in large letters, in a font and a built-in theme of
+     their choice, while the keys they press turn red on a keyboard. The
+     list of the shortcuts lights the keys of each. While the large line
+     shows, typing goes to it without a click on it first. The space bar
+     alone still scrolls the page, until the first letter.
+   - The cards of Claude Code show large, each with its list open, over the
+     marks on the tabs.
+   - The page ends on the `Enter` key, which copies the install command.
+2. **app: test that the site shows every built-in theme.** The page takes
+   the colors of the theme that the reader picks.
+3. **app: test that the site shows the default shortcuts.** The page lists
+   some of them with their keys.
+4. **github: deploy the site to GitHub Pages.** A push to `main` that
+   changes `site/` or `THIRD_PARTY_NOTICES.md` deploys it.
+
+The address is `https://r-bk.github.io/rappel/`.
+
+The first version of the page was a drawing of a cliff with a climber on a
+rope. The maintainer found it childish and asked for the keyboard and type
+instead (2026-12-28).
+
+## Decisions
+
+| Decision                                                  | Why                                                                                                                                                                                                                                         |
+| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| No build step and no framework                            | The page is a handful of files, and `python3 -m http.server -d site` shows it as it will be                                                                                                                                                 |
+| Nothing comes from another host                           | A visit tells nobody else about the reader. The `Content-Security-Policy` of the page forbids it                                                                                                                                            |
+| The pictures of rappel are captures                       | They show what a user gets. The large letters are HTML, since the reader types them                                                                                                                                                         |
+| The page binds no shortcut                                | The browser has a use for `F12` and the shortcuts. The keys turn red, and the browser still gets them. Only letters without `Ctrl`, `Alt` or `Super` go to the large line                                                                   |
+| The keyboard is pictures, not 3D in the browser           | It looks the same on every GPU and weighs less than a 3D library. A key turns red by showing its part of a second picture, where all keys are red                                                                                           |
+| The page is dark, except for the part in the picked theme | The light of the terminal on the keys shows only in the dark. The part in the theme starts with `gnome-light`, a default of rappel                                                                                                          |
+| The page works without JavaScript                         | It then shows all its text and pictures, without the choices, the zoom and the copying. Readers who ask for reduced motion get no zoom either                                                                                               |
+| The page follows `main`, not the releases                 | A fix of the page need not wait for a release. Between a merge and the next release the page may show a theme that the released rappel does not have yet                                                                                    |
+| The notices are deployed too                              | The page holds the colors and the fonts of other projects, whose licenses ask that their notices go with them. `site/NOTICES.md` has those of the fonts, so that a release does not carry them. The link works only on the deployed page    |
+| A workflow deploys `site/`                                | The other way to publish takes a branch, with its root or `docs/` ([sources](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)), and `docs/` holds these plans |
+
+## The pictures
+
+The pictures of rappel (`band`, `band-large`, `band-narrow`, `zoom`,
+`glow`, `led`, `fill`, `pick`, `tabs`, `claude-usage` and
+`claude-sessions` in `site/img`) are frames of rappel 0.27.0 in an isolated
+GNOME Shell 50 of `rappel-harness`, with Ubuntu Sans Mono. They are taken
+at scale 4, the highest that GNOME Shell offers there, so that they stay
+sharp on a large or dense screen. `band` is `band-large` at half its size,
+for the other screens. The browser takes the one with at least 1.5 times the
+pixels that it shows, since a picture shown at about its own size looks
+soft.
+
+`zoom` is taken at scale 2, so that the pixels of the letter are large. It
+has subpixel antialiasing and is stored without loss, since the page shows
+its pixels. As the page pulls back, `band-large` takes its place. The cards
+come from `band-large` all the way, since the two show other readings.
+
+The font of `zoom`, `band` and `band-large` has 11.4 points, where the cells
+have the same size at both scales. That of the others has 11 points.
+
+The programs in them are real, except for Claude Code: the panes send the
+status reports (OSC 7501) that it sends, and a script wrote the sessions
+files and gave `rappel claude report` the limits and the subagents. The
+names of the sessions and the numbers are made up. A script kept the CPU
+and the disk busy for the graphs, and the CPU card shows the 4 CPUs of the
+container.
+
+The pictures of the keyboard are rendered in Blender from a model made for
+the page, with a capture of rappel as the light of the screen. The legends
+of the keys are set in Mona Sans.
+
+`site/img/card.jpg` is the picture that a link to the page shows: the
+opening of the page at 1200x630, without the links and with a line that says
+what rappel is.
+
+## Fonts
+
+[Archivo](https://github.com/Omnibus-Type/Archivo) for the text, and the
+monospace fonts that the reader picks from. All are cut down to the
+characters of the page, and their licenses are next to them in
+`site/fonts`. Fonts with a reserved name, such as IBM Plex Mono, are left
+out: a cut down copy may not carry the name
+([OFL FAQ](https://openfontlicense.org/ofl-faq/)).
+
+## GitHub Pages
+
+It is on for the repository, with GitHub Actions as its source, which the
+workflow needs. Only `main` may deploy.
+
+## Later
+
+- Pages with the documentation, which the page links to. The maintainer
+  asked for them once this page is final (2026-12-29).
+- A link to the page in the README and in the About box of the repository,
+  once the page is up.
+- A command that takes the pictures again for a new release.
