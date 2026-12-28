@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'">
+<title>rappel, a drop-down terminal for Wayland</title>
+<meta name="description" content="A GPU-accelerated drop-down terminal for GNOME, KDE Plasma and Budgie on Wayland, with tabs, splits, themes and a system monitor.">
+<meta name="theme-color" content="#06080c">
+<meta property="og:type" content="website">
+<meta property="og:title" content="rappel">
+<meta property="og:description" content="A GPU-accelerated drop-down terminal for GNOME, KDE Plasma and Budgie on Wayland.">
+<meta property="og:url" content="https://r-bk.github.io/rappel/">
+<meta property="og:image" content="https://r-bk.github.io/rappel/img/card.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A red F12 key on a dark keyboard, lit by the rappel terminal above it">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="canonical" href="https://r-bk.github.io/rappel/">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script type="module" src="main.js"></script>
+</head>
+<body>
+<a class="skip" href="#pixels">Skip to the features</a>
+
+<header class="hero" id="top">
+    <div class="desk">
+        <picture><source media="(max-aspect-ratio: 3/4)" srcset="img/tall-dark.webp"><img src="img/hero-dark.webp" alt="" width="2400" height="1500"></picture>
+        <picture class="patch"><source media="(max-aspect-ratio: 3/4)" srcset="img/tall-dark-down.webp"><img src="img/hero-dark-down.webp" alt="" width="864" height="720"></picture>
+        <picture class="lit"><source media="(max-aspect-ratio: 3/4)" srcset="img/tall-lit.webp"><img src="img/hero-lit.webp" alt="" width="2400" height="1500"></picture>
+        <picture class="patch lit"><source media="(max-aspect-ratio: 3/4)" srcset="img/tall-lit-down.webp"><img src="img/hero-lit-down.webp" alt="" width="864" height="720"></picture>
+        <button type="button" class="f12" id="toggle" aria-label="F12: show or hide the terminal" aria-expanded="true" aria-controls="drop"></button>
+    </div>
+    <nav aria-label="Main">
+        <a class="mark" href="#top"><img src="icon.svg" alt="" width="26" height="26">rappel</a>
+        <a href="#type">Type</a>
+        <a href="#keys">Keys</a>
+        <a href="#claude">Claude Code</a>
+        <a href="#install">Install</a>
+        <a class="out" href="https://github.com/r-bk/rappel">GitHub</a>
+    </nav>
+    <div class="fall">
+        <div class="drop" id="drop">
+            <picture>
+                <source media="(max-width: 640px), (max-aspect-ratio: 3/4)" srcset="img/band-narrow.webp" width="1556" height="2012">
+                <img src="img/band.webp" srcset="img/band.webp 2362w, img/band-large.webp 4724w" sizes="(min-width: 1200px) and (min-aspect-ratio: 3/2) 194vh, min(161vh, 142vw)" width="2362" height="1146" alt="rappel with a system monitor along its top, a git log at its prompt and tabs along its bottom">
+            </picture>
+        </div>
+    </div>
+    <div class="say">
+        <h1>Your terminal is one key away</h1>
+        <p>rappel drops from the top of your Linux desktop when you press <kbd>F12</kbd>, and is gone when you press it again. Try the red key.</p>
+        <p class="go"><a class="cta" href="#install">Install rappel</a><a href="https://github.com/r-bk/rappel">Read the source</a></p>
+    </div>
+</header>
+
+<main>
+<section class="pixels" id="pixels">
+    <div class="pin">
+        <img id="shot" src="img/zoom.webp" width="2362" height="1146" loading="lazy" alt="rappel with Neovim, a git log and a test run in three panes">
+        <canvas id="lens" aria-hidden="true"></canvas>
+        <div class="steps">
+            <div class="step">
+                <h2>Text quality comes first</h2>
+                <p>This is one letter in rappel. Each pixel of a screen is three lamps, and rappel can light them one by one. That gives a letter three times the detail across.</p>
+            </div>
+            <div class="step">
+                <h2>Drawn for your screen</h2>
+                <p>A Rust port of HarfBuzz shapes the text, at the exact fractional scale of your screen. The hinting and the antialiasing are the ones your desktop asks for.</p>
+            </div>
+            <div class="step">
+                <p>Emoji, wide characters and whole grapheme clusters keep their cells. Box drawing, braille and Powerline symbols are drawn in code, so they join without gaps.</p>
+            </div>
+        </div>
+    </div>
+</section>
+
+<section class="studio" id="type">
+    <div class="bench">
+        <div class="line" id="line">
+            <div class="big" id="big" aria-hidden="true">Type here<b>&nbsp;</b></div>
+            <input id="typed" type="text" value="Type here" aria-label="Type a sample to see it in the picked font and theme" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+        </div>
+        <div class="ramp" id="ramp" aria-hidden="true"></div>
+        <div class="board" id="board"><img src="img/map.webp" width="2182" height="793" loading="lazy" alt="A dark keyboard. The keys you type, and those of the shortcut you point at, turn red."></div>
+        <pre class="kdl" aria-live="polite"><code id="kdl">appearance { font { family "Ubuntu Sans Mono"; } }</code></pre>
+    </div>
+    <div class="racks">
+        <div class="rack">
+            <h2>Any monospace font</h2>
+            <p>rappel takes the font of your desktop, or the one you name.</p>
+            <div class="fonts" id="fonts">
+                <button type="button" class="ubuntu-sans-mono" aria-pressed="true">Ubuntu Sans Mono</button>
+                <button type="button" class="jetbrains-mono" aria-pressed="false">JetBrains Mono</button>
+                <button type="button" class="fira-code" aria-pressed="false">Fira Code</button>
+                <button type="button" class="geist-mono" aria-pressed="false">Geist Mono</button>
+                <button type="button" class="space-mono" aria-pressed="false">Space Mono</button>
+                <button type="button" class="victor-mono" aria-pressed="false">Victor Mono</button>
+                <button type="button" class="martian-mono" aria-pressed="false">Martian Mono</button>
+            </div>
+        </div>
+        <div class="rack" id="themes">
+            <h2>54 themes, and room for yours</h2>
+            <p>rappel follows the dark and light style of your desktop, with a theme for each. Save <code>config.kdl</code> and the colors change at once.</p>
+            <div class="names" id="names"></div>
+            <p class="note"><code>rappel config themes</code> lists the names, and <code>rappel config theme nord</code> prints one to change and make your own.</p>
+        </div>
+        <div class="rack" id="keys">
+            <h2>Every action has a key</h2>
+            <p>Point at one to find it. You can change them all.</p>
+            <ul class="binds" id="binds">
+                <li><button type="button">show or hide rappel<span><kbd>F12</kbd></span></button></li>
+                <li><button type="button" data-action="pick">pick a path, link or hash<span><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>P</kbd></span></button></li>
+                <li><button type="button" data-action="copy-last-output">copy the output of the last command<span><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>L</kbd></span></button></li>
+                <li><button type="button" data-action="scroll-to-previous-prompt">jump to the previous prompt<span><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>Left</kbd></span></button></li>
+                <li><button type="button" data-action="search">search the scrollback<span><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>F</kbd></span></button></li>
+                <li><button type="button" data-action="copy-mode">select text with the keyboard<span><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>S</kbd></span></button></li>
+                <li><button type="button" data-action="new-tab">open a tab<span><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>T</kbd></span></button></li>
+                <li><button type="button" data-action="split-right">split to the right<span><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>E</kbd></span></button></li>
+                <li><button type="button" data-action="split-down">split down<span><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>D</kbd></span></button></li>
+                <li><button type="button" data-action="focus-pane-right">go to the pane on the right<span><kbd>Ctrl</kbd><kbd>Super</kbd><kbd>Right</kbd></span></button></li>
+                <li><button type="button" data-action="next-tab-that-needs-you">go to the next tab that needs you<span><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>A</kbd></span></button></li>
+                <li><button type="button" data-action="toggle-system-monitor">hide or show the system monitor<span><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>M</kbd></span></button></li>
+            </ul>
+        </div>
+    </div>
+</section>
+
+<section class="monitor" id="monitor">
+    <div class="lead">
+        <h2>The machine, above your prompt</h2>
+        <p>Cards for CPU, memory, disk, network and the busiest programs, as many as you like, drawn on the GPU like the text. Set <code>enabled #true</code> under <code>system-monitor</code> to turn it on. Until then rappel runs no thread for it.</p>
+    </div>
+    <figure><img src="img/glow.webp" width="4600" height="252" loading="lazy" alt="The system monitor with glowing lines"><figcaption>system-monitor { theme "glow"; }</figcaption></figure>
+    <figure><img src="img/led.webp" width="4600" height="252" loading="lazy" alt="The system monitor with cells like a hardware meter"><figcaption>system-monitor { theme "led"; }</figcaption></figure>
+    <figure><img src="img/fill.webp" width="4600" height="252" loading="lazy" alt="The system monitor with graphs that fill their cards"><figcaption>system-monitor { theme "fill"; }</figcaption></figure>
+</section>
+
+<section class="pick">
+    <div class="lead">
+        <h2>One letter copies it</h2>
+        <p>Quick pick puts a letter on every path, link and hash on the screen. Press the letter, and it is in your clipboard.</p>
+    </div>
+    <img src="img/pick.webp" width="3340" height="1400" loading="lazy" alt="Quick pick in rappel: one letter marks each commit hash and file path on the screen">
+</section>
+
+<section class="claude" id="claude">
+    <div class="lead">
+        <h2>Know what Claude Code is up to</h2>
+        <p>Run as many sessions as you like. rappel shows which one needs you, how many are at work, and how much of your usage limits you have used.</p>
+    </div>
+    <div class="cards">
+        <figure>
+            <img src="img/claude-usage.webp" width="1988" height="1276" loading="lazy" alt="The usage card with its list open: the share used of the 5-hour and the weekly limit, and when each resets">
+            <figcaption><h3>Will the limit last?</h3><p>A ring for the 5-hour limit, and one for the week. The mark on a ring is the time that has passed, so a ring past its mark runs out early at this pace.</p></figcaption>
+        </figure>
+        <figure>
+            <img src="img/claude-sessions.webp" width="1988" height="1276" loading="lazy" alt="The sessions card with its list open: the name of each session, whether it is busy, and its subagents">
+            <figcaption><h3>Who is still at work?</h3><p>The busy sessions out of all that run on this machine, and their subagents. Click the card for the list.</p></figcaption>
+        </figure>
+    </div>
+    <div class="how">
+        <p><code>rappel claude install</code> tells Claude Code to report to rappel. Then name the cards in <code>config.kdl</code>.</p>
+        <pre><code>system-monitor {
+    enabled #true
+    cards "cpu" "memory" <span>"claude-usage"</span> <span>"claude-sessions"</span>
+}</code></pre>
+    </div>
+    <div class="strip">
+        <img src="img/tabs.webp" width="3791" height="154" loading="lazy" alt="Seven tabs. Five have a sparkle: website, drag and drop and unicode tables with dots, release notes with an exclamation mark, and deploy">
+        <div>
+            <h3>Which tab needs you?</h3>
+            <p>A sparkle marks each tab that runs Claude Code: dots while it works, a mark when it waits for your answer. Look away, and a desktop notification says so.</p>
+            <p>Any other program can report its status the same way, through an open protocol.</p>
+        </div>
+    </div>
+</section>
+
+<section class="inside" id="inside">
+    <h2>Hidden, it draws nothing and runs no timers</h2>
+    <dl>
+        <div><dt>Native to Wayland</dt><dd>rappel talks to the compositor itself, with no GUI toolkit. Colors, accent, fonts and window controls come from your desktop.</dd></div>
+        <div><dt>Only what changed</dt><dd>Only changed rows go to the GPU, and the compositor redraws only what changed on the screen.</dd></div>
+        <div><dt>Safe Rust</dt><dd>Unsafe code is confined to one small crate where every item has a test. The parser is fuzzed.</dd></div>
+        <div><dt>Signed releases</dt><dd>Each archive comes with a signed statement of how it was built, which <code>gh attestation verify</code> checks.</dd></div>
+    </dl>
+</section>
+
+<section class="install" id="install">
+    <div class="desk">
+        <img src="img/enter.webp" alt="" width="2200" height="1375" loading="lazy">
+        <img class="patch" src="img/enter-down.webp" alt="" width="1276" height="962" loading="lazy">
+        <button type="button" class="enter" id="enter" aria-label="Enter: copy the install command"></button>
+    </div>
+    <div class="say">
+        <h2>Now press Enter</h2>
+        <p id="told" role="status">The red key copies the command. Run it in a terminal of the session where you will use rappel, as yourself and without <code>sudo</code>. It checks your system first, and installs into your home.</p>
+    </div>
+    <div class="lines">
+        <div class="cmd"><pre><code id="curl">curl -fsSL https://github.com/<span>r-bk</span>/rappel/<wbr>releases/latest/<wbr>download/install.sh | sh</code></pre><button type="button" class="copy">Copy</button></div>
+        <p>Ubuntu's desktop comes without curl, so there use wget:</p>
+        <div class="cmd"><pre><code>wget -nv -O- https://github.com/<span>r-bk</span>/rappel/<wbr>releases/latest/<wbr>download/install.sh | sh</code></pre><button type="button" class="copy">Copy</button></div>
+        <ul>
+            <li>GNOME Shell 50, KDE Plasma 6.6 or Budgie 10.10, or newer, on Wayland</li>
+            <li>an x86_64 machine with a Vulkan driver, such as Mesa's</li>
+            <li>Ubuntu, Kubuntu and Ubuntu Budgie 26.04 and Fedora 45 have all that it needs</li>
+            <li><code>rappel uninstall</code> takes rappel out again</li>
+        </ul>
+    </div>
+</section>
+</main>
+
+<footer>
+    <ul>
+        <li><a href="https://github.com/r-bk/rappel">Source</a></li>
+        <li><a href="https://github.com/r-bk/rappel/blob/main/CHANGELOG.md">Changelog</a></li>
+        <li><a href="https://github.com/r-bk/rappel/discussions">Discussions</a></li>
+        <li><a href="https://github.com/r-bk/rappel/blob/main/docs/vision.md">Architecture</a></li>
+        <li><a href="third-party-notices.txt">Third-party notices</a></li>
+        <li>Apache-2.0 or MIT</li>
+    </ul>
+</footer>
+</body>
+</html>

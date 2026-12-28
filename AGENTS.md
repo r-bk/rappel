@@ -30,6 +30,7 @@ architecture and the roadmap.
 | `.github/workflows/release.yml` | the release, on a version tag                |
 | `release/about.*`               | the licenses of the crates in a release      |
 | `release/install.sh`            | the script that installs a release           |
+| `site/`                         | the website, one page without a build step   |
 | `.github/dependabot.yml`        | weekly updates of the actions and the crates |
 | `README.md`                     | what rappel is and how to install it         |
 | `CHANGELOG.md`                  | what each release changes, for users         |
@@ -197,6 +198,7 @@ The title is `topic: subject`.
   | `github`                                                                                                  | GitHub settings in `.github/`                                      |
   | `changelog`                                                                                               | `CHANGELOG.md`                                                     |
   | `install`                                                                                                 | `release/install.sh`, the script that installs a release           |
+  | `site`                                                                                                    | `site/`, the website                                               |
 
 - A commit that changes no behaviour adds `coding:` as a second topic:
   `render: coding: extract atlas allocator`. Use it for extracting functions,
