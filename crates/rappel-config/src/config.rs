@@ -2,7 +2,7 @@ use std::{
     cell::RefCell,
     collections::{BTreeSet, HashSet},
     fmt, fs,
-    io::ErrorKind,
+    io::{self, ErrorKind},
     path::Path,
 };
 
@@ -52,6 +52,13 @@ struct Asked {
 
 impl Config {
     pub fn load(path: &Path) -> Result<Option<Self>, Error> {
+        Self::read(path).or_else(|error| {
+            tracing::warn!(path = %path.display(), %error, "cannot read the config file");
+            READ_FAILED.into()
+        })
+    }
+
+    pub fn read(path: &Path) -> io::Result<Option<Self>> {
         match fs::read(path) {
             Ok(bytes) => Ok(Some(Self::parse(&bytes))),
             Err(error)
@@ -59,10 +66,7 @@ impl Config {
             {
                 Ok(None)
             }
-            Err(error) => {
-                tracing::warn!(path = %path.display(), %error, "cannot read the config file");
-                READ_FAILED.into()
-            }
+            Err(error) => Err(error),
         }
     }
 
