@@ -3,6 +3,39 @@
 What each release of rappel changes, for those who use it. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- You can write themes of your own into `config.kdl` and pick them by name:
+
+  ```kdl
+  appearance {
+      themes {
+          theme "my-nord" {
+              based-on "nord"
+              bright-black "#7b88a1"
+          }
+      }
+      theme light="solarized-light" dark="my-nord"
+  }
+  ```
+
+  A theme sets any of `background`, `foreground`, `black`, `red`, `green`,
+  `yellow`, `blue`, `magenta`, `cyan`, `white` and the same eight with
+  `bright-` before them. The colors that it leaves out come from the
+  built-in theme that `based-on` names. Without `based-on` they come from
+  `gnome-light` or `gnome-dark`, whichever suits the background, or the
+  foreground when the theme sets no background.
+
+  A name takes ASCII letters, digits, `-` and `_`. A theme with the name of a
+  built-in one takes its place.
+
+### Changed
+
+- When `theme` names a theme that rappel does not have, the warning no longer
+  lists every built-in theme. `rappel config defaults` lists them.
+
 ## [0.26.0] - 2026-12-27
 
 ### Added
