@@ -1,6 +1,6 @@
 # Themes of the user's own and more built-in ones
 
-Status: steps 1 and 2 done.
+Status: done.
 
 ## Why
 

@@ -1434,13 +1434,22 @@ does on Wayland: through the Settings portal, with `ReadAll` and the
   ([_colors.scss](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/stylesheet/_colors.scss#L32-L149))
   and the 16 colors from GNOME's palette
   ([palette](https://developer.gnome.org/hig/reference/palette.html)).
-- rappel also ships 17 palettes of other projects: `solarized-dark`,
+- rappel also ships 52 palettes of other projects: `solarized-dark`,
   `solarized-light`, `tango-dark`, `tango-light`, `ubuntu`, `dracula`,
   `nord`, `gruvbox-dark`, `gruvbox-light`, `catppuccin-mocha`,
-  `catppuccin-latte`, `tokyo-night`, `tokyo-night-day`, `one-dark`,
-  `one-light`, `github-dark-default` and `github-light-default`. Their
-  values come from sources whose license permits copying, listed in
-  `THIRD_PARTY_NOTICES.md`, and from the public domain Tango palette
+  `catppuccin-macchiato`, `catppuccin-frappe`, `catppuccin-latte`,
+  `tokyo-night`, `tokyo-night-storm`, `tokyo-night-moon`, `tokyo-night-day`,
+  `one-dark`, `one-light`, `github-dark-default`, `github-dark-dimmed`,
+  `github-light-default`, `rose-pine`, `rose-pine-moon`, `rose-pine-dawn`,
+  `kanagawa-wave`, `kanagawa-dragon`, `kanagawa-lotus`, `everforest-dark`,
+  `everforest-light`, `night-owl`, `light-owl`, `nightfox`, `carbonfox`,
+  `dayfox`, `flexoki-dark`, `flexoki-light`, `iceberg-dark`,
+  `iceberg-light`, `palenight`, `snazzy`, `selenized-dark`,
+  `selenized-black`, `selenized-light`, `selenized-white`,
+  `solarized-osaka`, `cobalt2`, `cyberdream`, `moonfly`, `nightfly`,
+  `melange-dark` and `melange-light`. Their values come from sources whose
+  license permits copying, listed in `THIRD_PARTY_NOTICES.md`, and from the
+  public domain Tango palette
   ([Tango](https://web.archive.org/web/2021/http://tango.freedesktop.org/Tango_Desktop_Project))
   and Ubuntu's brand colors
   ([colour palette](https://design.ubuntu.com/brand/colour-palette)).
