@@ -13,6 +13,20 @@ module errors {
             spec { format "rappel cannot write to its standard output: {error}" }
             field error type="std::io::Error"
         }
+        error CONFIG_UNREADABLE display="rappel cannot read the config file" {
+            spec { format "rappel cannot read {path:?}: {error}" }
+            field path type="std::path::PathBuf"
+            field error type="std::io::Error"
+        }
+        error CONFIG_BROKEN display="the config file does not parse" {
+            spec { format "{path:?} does not parse, at {problem}" }
+            field path type="std::path::PathBuf"
+            field problem type="rappel_config::Problem"
+        }
+        error NO_THEME display="rappel has no theme of this name" {
+            spec { format "rappel has no theme {name:?}" }
+            field name type="&'a str"
+        }
         error NOT_A_DIRECTORY display="the path for the terminfo entry is not a directory" {
             spec { format "{dir:?} is not a directory" }
             field dir type="&'a std::path::Path"

@@ -1,7 +1,9 @@
-use rappel_config::Group;
+use std::path::Path;
+
+use rappel_config::{Config, Group};
 use rappel_ui::{Palette, Rgba, Theme, ThemeName};
 
-use crate::settings::THEMES;
+use crate::{errors::CommandError, settings::THEMES};
 
 pub const THEME: &str =
     "a built-in theme, which rappel config defaults lists, or one of the group themes";
@@ -33,6 +35,13 @@ pub enum ThemeChoice {
 }
 
 impl ThemeChoice {
+    fn palette(&self) -> Palette {
+        match self {
+            ThemeChoice::BuiltIn(name) => name.palette(),
+            ThemeChoice::Own(palette) => *palette,
+        }
+    }
+
     pub fn theme(&self, accent: Option<[u8; 3]>, high_contrast: bool) -> Theme {
         match self {
             ThemeChoice::BuiltIn(name) => Theme::named(*name, accent, high_contrast),
@@ -57,6 +66,46 @@ impl<'a> OwnThemes<'a> {
         own.map(|(_, palette)| ThemeChoice::Own(*palette))
             .or_else(|| built_in(name).map(ThemeChoice::BuiltIn))
     }
+}
+
+pub fn text<'a>(path: Option<&Path>, name: &'a str) -> Result<String, CommandError<'a>> {
+    let config = path.map(load).transpose()?.unwrap_or_default();
+    let themes = OwnThemes::read(&config.root().group("appearance"));
+    let theme = themes.find(name).ok_or(CommandError::NoTheme { name })?;
+    Ok(written(name, &theme.palette()))
+}
+
+fn load<'a>(path: &Path) -> Result<Config, CommandError<'a>> {
+    let read = Config::read(path).map_err(|error| CommandError::ConfigUnreadable {
+        path: path.to_owned(),
+        error,
+    });
+    let config = read?.unwrap_or_default();
+    let problem = match config.parsed() {
+        true => None,
+        false => config.problems().into_iter().next(),
+    };
+    match problem {
+        Some(problem) => Err(CommandError::ConfigBroken {
+            path: path.to_owned(),
+            problem,
+        }),
+        None => Ok(config),
+    }
+}
+
+fn written(name: &str, palette: &Palette) -> String {
+    let main = [
+        ("background", palette.background),
+        ("foreground", palette.foreground),
+    ];
+    let colors = COLORS.into_iter().zip(palette.colors);
+    let lines: String = main
+        .into_iter()
+        .chain(colors)
+        .map(|(key, Rgba { r, g, b, .. })| format!("    {key} \"#{r:02x}{g:02x}{b:02x}\"\n"))
+        .collect();
+    format!("theme \"{name}\" {{\n{lines}}}\n")
 }
 
 fn built_in(name: &str) -> Option<ThemeName> {
@@ -335,6 +384,28 @@ mod tests {
                 "4:1: my-nord is not a setting of themes"
             ]
         );
+    }
+
+    // Exercises the text that `rappel config theme` prints for a built-in
+    // theme.
+    // Simulates a user who puts the text of each one into the group themes
+    // of config.kdl, under its own name and under another one.
+    #[test]
+    fn prints_every_built_in_theme_as_the_file_takes_it() {
+        for (name, theme) in THEMES {
+            // Print the theme, and give a copy of the text another name.
+            let printed = text(None, name).unwrap();
+            let renamed = printed.replace(&format!("\"{name}\""), "\"deep-sea\"");
+            assert_ne!(renamed, printed, "{name}");
+            // Both read back as the same colors, without a problem.
+            for (new, own) in [(*name, printed), ("deep-sea", renamed)] {
+                let (picked, problems) = read(&format!(
+                    "appearance {{\n    themes {{\n{own}    }}\n    theme \"{new}\"\n}}"
+                ));
+                assert_eq!(picked.dark, ThemeChoice::Own(theme.palette()), "{name}");
+                assert_eq!(problems, Vec::<String>::new(), "{name}");
+            }
+        }
     }
 
     // Exercises the example that `rappel config defaults` prints.

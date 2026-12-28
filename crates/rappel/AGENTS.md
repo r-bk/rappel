@@ -13,8 +13,9 @@ The binary (vision 6.1): it wires the library crates together. The root
   close request hides the band, and window mode exits on one, after it
   asks when a tab is busy.
 - Every command but `run --window`, `-h`, `--help`, `help`, `-V`,
-  `--version`, `config defaults`, `info`, `version`, `terminfo`,
-  `completions` and `shell-integration` goes through the session bus. Only
+  `--version`, `config defaults`, `config theme`, `info`, `version`,
+  `terminfo`, `completions` and `shell-integration` goes through the
+  session bus. Only
   `rappel run` claims the name, before it reads `config.kdl` and connects to
   Wayland, and exits when another rappel owns it, with a warning when
   `--config` names a file; it starts with the band hidden. `rappel show` and
@@ -219,6 +220,11 @@ The binary (vision 6.1): it wires the library crates together. The root
     `theme` names every built-in one.
   - Every action has a default binding, and the comment of `keys` names
     every modifier and the tabs of `switch-tab`.
+- `rappel config theme` prints a theme with all of its colors
+  (`themes::text`). It finds the name as `theme` does, the user's own in
+  `config.kdl` first. It fails on a file that cannot be read or does not
+  parse, since the file may hold a theme of that name. A test reads the
+  text of every built-in theme back to the same colors.
 - `rappel completions` prints the script that clap_complete builds from
   `Cli`, and logs nothing. A test checks that the script of every shell
   names every command and long option.

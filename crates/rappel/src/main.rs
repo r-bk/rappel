@@ -223,6 +223,9 @@ fn main() -> ExitCode {
         Command::Config {
             command: ConfigCommand::Defaults,
         } => print_defaults(),
+        Command::Config {
+            command: ConfigCommand::Theme { name },
+        } => print_theme(name),
         Command::Claude { command: None } => claude::settings::print(),
         Command::Claude {
             command: Some(ClaudeCommand::Install),
@@ -322,6 +325,10 @@ fn print(text: &str) -> Result<(), CommandError<'static>> {
 
 fn print_defaults() -> Result<(), CommandError<'static>> {
     print(DEFAULTS)
+}
+
+fn print_theme(name: &str) -> Result<(), CommandError<'_>> {
+    print(&themes::text(rappel_config::path().as_deref(), name)?)
 }
 
 fn print_info() -> Result<(), CommandError<'static>> {

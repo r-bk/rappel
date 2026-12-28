@@ -1,6 +1,6 @@
 # Themes of the user's own and more built-in ones
 
-Status: step 1 done.
+Status: steps 1 and 2 done.
 
 ## Why
 
@@ -86,30 +86,28 @@ What is wrong is reported at its place, as for every setting:
 ### 2. A command that prints a theme
 
 `rappel config theme <name>` prints one theme with all of its 18 colors, as
-KDL that `config.kdl` takes:
+the group `themes` of `config.kdl` takes it:
 
 ```console
 $ rappel config theme nord
-appearance {
-    themes {
-        theme "nord" {
-            background "#2e3440"
-            foreground "#d8dee9"
-            black "#3b4252"
-            ...
-            bright-white "#eceff4"
-        }
-    }
+theme "nord" {
+    background "#2e3440"
+    foreground "#d8dee9"
+    black "#3b4252"
+    ...
+    bright-white "#eceff4"
 }
 ```
 
-- `config.kdl` may hold several `appearance` groups, which rappel reads as
-  one. So `rappel config theme nord >> ~/.config/rappel/config.kdl` is
-  enough to start from a theme and edit it, under its own name or another.
+- It prints the theme alone, without `appearance` and `themes` around it, as
+  the maintainer chose. To start from a theme and edit it, the user puts the
+  text into `themes`, under its own name or another.
 - It finds a name as `theme` does: the themes of `config.kdl` first, then the
   built-in ones. A theme of the user's own comes with the colors of its
   `based-on` filled in, so that it can be given to others.
-- An unknown name fails, and the error lists every name.
+- An unknown name fails.
+- It fails when `config.kdl` cannot be read or does not parse, because the
+  file may hold a theme of that name.
 - It takes part in no session and logs nothing, as `config defaults`.
 
 ### 3. More built-in themes

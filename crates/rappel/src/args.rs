@@ -107,6 +107,11 @@ pub enum TerminfoCommand {
 pub enum ConfigCommand {
     #[command(about = "Print every setting with its default")]
     Defaults,
+    #[command(about = "Print a theme as config.kdl takes it")]
+    Theme {
+        #[arg(value_name = "NAME", help = "The theme to print")]
+        name: String,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Subcommand)]
@@ -509,7 +514,9 @@ mod tests {
     }
 
     // Exercises the commands of rappel config.
-    // Simulates a user who asks for the defaults.
+    // Simulates a user who asks for the defaults, and ones who ask for a
+    // theme of a plain name, and of one with capital letters, a digit and
+    // an underscore.
     #[test]
     fn reads_the_config_commands() {
         assert_eq!(
@@ -518,12 +525,20 @@ mod tests {
                 command: ConfigCommand::Defaults,
             }
         );
+        for name in ["nord", "Deep_Sea-2"] {
+            assert_eq!(
+                command(&["config", "theme", name]),
+                Command::Config {
+                    command: ConfigCommand::Theme { name: name.into() },
+                }
+            );
+        }
     }
 
     // Exercises the rejection of a wrong config command.
     // Simulates a missing command, the option form of vision 15 before it
-    // became a command, a misspelled command, and arguments after the
-    // command or before config.
+    // became a command, a misspelled command, a missing name of a theme,
+    // and arguments after the command or before config.
     #[test]
     fn rejects_wrong_config_commands() {
         // config alone asks for its command with the help of config.
@@ -535,10 +550,16 @@ mod tests {
         // unknown command.
         assert_eq!(kind(&["config", "--defaults"]), ErrorKind::UnknownArgument);
         assert_eq!(kind(&["config", "default"]), ErrorKind::InvalidSubcommand);
-        // An argument after the command, or config after an option, is a
-        // mistake.
-        let extra: [&[&str]; 2] = [
+        // theme needs a name.
+        assert_eq!(
+            kind(&["config", "theme"]),
+            ErrorKind::MissingRequiredArgument
+        );
+        // An argument after the command, a second theme, or config after an
+        // option, is a mistake.
+        let extra: [&[&str]; 3] = [
             &["config", "defaults", "--window"],
+            &["config", "theme", "nord", "dracula"],
             &["--window", "config", "defaults"],
         ];
         for args in extra {
