@@ -367,6 +367,61 @@ fn reads_a_group_inside_a_group() {
     assert_eq!(messages(&config), Vec::<String>::new());
 }
 
+// Exercises the groups that the user names in the argument of their node.
+// Simulates a list of named sets of settings, where one set has a name
+// with every kind of character that a name takes, one is given twice, in
+// both forms and in two lists, one has a name without quotes and no
+// settings, one comes without a name, one with two names, one with a number
+// for a name, and one holds a misspelled setting, as the list itself does.
+// The last ones have an empty name, and names with a space, a line break,
+// an escape sequence and a letter that is not ASCII.
+#[test]
+fn reads_the_groups_that_the_user_names() {
+    // Load the file and read the size of every set.
+    let config = load("named.kdl");
+    let sets = config.root().group("sets").named_groups("set");
+    let sizes: Vec<(&str, Option<i64>)> = sets
+        .iter()
+        .map(|(name, set)| {
+            let size = set.setting("size").and_then(|v| v.integer(1..=100));
+            (*name, size)
+        })
+        .collect();
+    // Check that each name comes once, and that the later of the two sets
+    // of one name is kept.
+    assert_eq!(
+        sizes,
+        [
+            ("My_set-1", Some(11)),
+            ("empty", None),
+            ("wrong", None),
+            ("twice", Some(13)),
+        ]
+    );
+    // Check that the set that lost and the ones without one right name are
+    // reported without what is in them, and the misspelled settings at
+    // their places.
+    let wanted = "set takes one name of ASCII letters, digits, - and _, as in set \"name\"";
+    assert_eq!(
+        messages(&config),
+        [
+            "3:5: set \"twice\" is set again at 18:5, so this set is ignored".to_owned(),
+            format!("7:5: {wanted}"),
+            format!("8:5: {wanted}"),
+            format!("11:5: {wanted}"),
+            "13:9: siez is not a setting of set".to_owned(),
+            "15:5: size is not a setting of sets".to_owned(),
+            format!("19:5: {wanted}"),
+            format!("20:5: {wanted}"),
+            format!("21:5: {wanted}"),
+            format!("22:5: {wanted}"),
+            format!("23:5: {wanted}"),
+        ]
+    );
+    // Check that a group that the file lacks holds no groups.
+    assert!(config.root().group("absent").named_groups("set").is_empty());
+}
+
 // Exercises a file that does not parse.
 // Simulates syntax errors, which leave every setting at its default.
 #[test]
