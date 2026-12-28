@@ -125,7 +125,10 @@ pub(crate) fn frame(bus: &zbus::Connection, screen: &str) -> Result<Frame, Error
         tracing::warn!(%error, "cannot make a pipe for the screenshot");
         CAPTURE_FAILED
     })?;
-    let options = HashMap::from([("native-resolution", zbus::Variant::from(true))]);
+    let options = HashMap::from([
+        ("native-resolution", zbus::Variant::from(true)),
+        ("hide-caller-windows", zbus::Variant::from(false)),
+    ]);
     let reply = call(
         bus,
         NAME,
