@@ -26,7 +26,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `bright-` before them. The colors that it leaves out come from the
   built-in theme that `based-on` names. Without `based-on` they come from
   `gnome-light` or `gnome-dark`, whichever suits the background, or the
-  foreground when the theme sets no background.
+  foreground when the theme sets no background. A theme that sets neither
+  takes them from `gnome-dark`.
 
   A name takes ASCII letters, digits, `-` and `_`. A theme with the name of a
   built-in one takes its place.
