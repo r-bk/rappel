@@ -164,6 +164,8 @@ fn color(text: &str) -> Option<Rgba> {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use rappel_config::Config;
     use rappel_vt::ColorScheme;
 
@@ -421,6 +423,32 @@ mod tests {
                 assert_eq!(problems, Vec::<String>::new(), "{name}");
             }
         }
+    }
+
+    // Exercises the copy of the built-in themes that the site draws its
+    // sample with.
+    // Simulates a change of the themes that leaves the site as it was.
+    #[test]
+    fn the_site_shows_every_built_in_theme() {
+        let site = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../site");
+        // The site holds the colors of each theme in the order in which
+        // `rappel config theme` prints them, and the themes in the order of
+        // `rappel config themes`.
+        let mut expected = String::from("export const themes = {\n");
+        for name in list(None).unwrap().lines() {
+            let printed = text(None, name).unwrap();
+            let colors: Vec<&str> = printed
+                .split('"')
+                .filter_map(|part| part.strip_prefix('#'))
+                .collect();
+            expected.push_str(&format!("    \"{name}\": \"{}\",\n", colors.join(" ")));
+        }
+        expected.push_str("};\n");
+        let themes = fs::read_to_string(site.join("themes.js")).unwrap();
+        assert_eq!(themes, expected);
+        // Its heading gives their number.
+        let page = fs::read_to_string(site.join("index.html")).unwrap();
+        assert!(page.contains(&format!("<h2>{} themes", THEMES.len())));
     }
 
     // Exercises the example that `rappel config defaults` prints.
