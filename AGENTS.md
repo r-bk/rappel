@@ -248,6 +248,9 @@ The title is `topic: subject`.
 - Justify every new dependency.
 - Mention a commit hash only when it is on `main`. Branch hashes change on
   rebase.
+- Put a command in backticks, as in `rappel config themes`, so that it reads
+  as a command and not as a part of the sentence. This applies to cover
+  letters, release tags, docs, comments and the text that rappel prints too.
 - No volatile facts such as exact version floors.
 - No trailers that credit tools or agents, such as Co-Authored-By.
 
@@ -263,6 +266,7 @@ The title is `topic: subject`.
 - [ ] ASCII only
 - [ ] no volatile facts, no hashes of unmerged commits
 - [ ] no attribution trailers
+- [ ] commands in backticks
 
 ### Reverts
 
@@ -298,7 +302,7 @@ list that sums up the section of the version in `CHANGELOG.md`:
   characters, never wrapped.
 - Start a bullet with a lowercase verb in the imperative mood, and end it
   without a period.
-- Write plain text, without Markdown such as headings, backticks or links.
+- Markdown is allowed, such as backticks around a command.
 
 ### Dependabot
 
