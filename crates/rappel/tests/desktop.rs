@@ -176,11 +176,13 @@ fn follows_the_style_and_the_accent() {
     assert!(!rappel.has_exited(), "rappel exited");
 }
 
-// Exercises the built-in palettes of other projects.
+// Exercises the built-in palettes of other projects and a theme of the
+// user's own.
 // Simulates a user whose config names Tokyo Night for the dark style and
 // Solarized Light for the light one, who switches from the dark style to
-// GNOME's Default style, then names Gruvbox Dark for both, while the band
-// shows a shell that asked for the reports of the color scheme.
+// GNOME's Default style, then names Gruvbox Dark for both, then a light
+// theme of their own, whose background they change, while the band shows a
+// shell that asked for the reports of the color scheme.
 #[test]
 #[ignore = "starts GNOME Shell; cargo xtask harness runs it"]
 fn takes_the_palettes_of_the_config() {
@@ -255,6 +257,34 @@ fn takes_the_palettes_of_the_config() {
             Ok((reports(&schemes, b"\x1b[?997;1n") == 2).then_some(()))
         })
         .unwrap();
+    // A theme of the user's own applies at once too. Its colors make it a
+    // light one, so the cursor turns dark, and the script gets a second
+    // report of the light scheme.
+    let own = |background: &str| {
+        format!(
+            "appearance {{\n    themes {{ theme \"own\" background=\"{background}\" foreground=\"#302010\" }}\n    theme \"own\"\n}}\n"
+        )
+    };
+    configure(&session, &own("#e0d0c0"));
+    wait_for_colors(
+        &mut session,
+        "a theme of the user's own",
+        places,
+        [[0x04, 0x61, 0xbe], [0xe0, 0xd0, 0xc0]],
+    );
+    session
+        .wait_for("the second report of the light scheme", |_| {
+            Ok((reports(&schemes, b"\x1b[?997;2n") == 2).then_some(()))
+        })
+        .unwrap();
+    // A change of its background alone shows at once.
+    configure(&session, &own("#c0d0e0"));
+    wait_for_colors(
+        &mut session,
+        "the changed theme",
+        places,
+        [[0x04, 0x61, 0xbe], [0xc0, 0xd0, 0xe0]],
+    );
     assert!(!rappel.has_exited(), "rappel exited");
 }
 

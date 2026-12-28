@@ -84,13 +84,17 @@ The binary (vision 6.1): it wires the library crates together. The root
   setting names the theme of each style, or one for both; GNOME's Default
   style counts as light. `color-scheme` takes the desktop's style with
   `system`, the default, or pins `light` or `dark`, whose theme stays
-  whatever the desktop's style. A built-in palette of another project brings
-  its own scheme, which decides the colors around the terminal and the
-  reports of mode 2031, also when it is named for the other style. A change
-  of the style, the accent or the contrast that changes the theme recolors
-  the terminal, the tab bar, the window buttons, the tab list and the About
-  window, and gives the terminal its new colors, so that the replies to OSC
-  4, 10 and 11 and the reports of mode 2031 follow. The harness tests start
+  whatever the desktop's style. A theme is a built-in one or one of the
+  user's own (`themes.rs`), whose colors `Settings::read` works out in
+  full, so that a change of any of them counts as a change of the setting.
+  The user's own are found first, also for the default names. A palette
+  other than GNOME's brings its own scheme, which decides the colors
+  around the terminal and the reports of mode 2031, also when it is named
+  for the other style. A change of the style, the accent or the contrast
+  that changes the theme recolors the terminal, the tab bar, the window
+  buttons, the tab list and the About window, and gives the terminal its
+  new colors, so that the replies to OSC 4, 10 and 11 and the reports of
+  mode 2031 follow. The harness tests start
   their session in the dark style, with Ubuntu Mono 13 in subpixel text.
 - The terminal draws the desktop's monospace font (`font::terminal`):
   `monospace-font-name`, read as a Pango font description, with the
@@ -211,7 +215,8 @@ The binary (vision 6.1): it wires the library crates together. The root
     before it.
   - The comment of a setting with choices names each one, and that of a
     setting with a range states it, as rappel names them for a wrong
-    value.
+    value. The report of a wrong theme lists no names, and the comment of
+    `theme` names every built-in one.
   - Every action has a default binding, and the comment of `keys` names
     every modifier and the tabs of `switch-tab`.
 - `rappel completions` prints the script that clap_complete builds from

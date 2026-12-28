@@ -1449,6 +1449,16 @@ does on Wayland: through the Settings portal, with `ReadAll` and the
   colors for the palette's own dark or light scheme, and the cursor and
   the selection keep the accent. That scheme is the one that mode 2031
   reports, whichever style of the desktop named the palette.
+- The user can write themes of their own into the config, in the group
+  `themes` of `appearance`, and `theme` takes their names beside the
+  built-in ones. A name takes ASCII letters, digits, `-` and `_`. A theme
+  gives any of 18 colors, the background, the foreground and the 16 ANSI
+  colors, and takes the rest from the built-in theme that its `based-on`
+  names, or else from the GNOME theme that suits its background, or its
+  foreground when it gives no background. It is dark when its foreground is
+  lighter than its background. A theme with the name of a built-in one takes
+  its place, so that a built-in theme of a later release never replaces one
+  of the user's (`docs/plans/themes.md`).
 - The accent colors the cursor and the selection. The cursor takes the
   standalone accent color of the style
   ([adw-accent-color.c](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/adw-accent-color.c#L129-L151)).
@@ -1495,7 +1505,10 @@ does on Wayland: through the Settings portal, with `ReadAll` and the
     and rappel logs a warning that names both places. A name that is not
     a setting gets a warning at its place, so that a misspelled setting
     does not keep its default without a word. Values that make sense only
-    together, such as the two themes of 14.1, stay properties.
+    together, such as the two themes of 14.1, stay properties. The name of
+    a node is always one that rappel knows. A name that the user gives,
+    such as that of a key or of a theme of their own, is a value, as in
+    `bind "Ctrl+Shift+T"` and `theme "my-nord"`.
 
     ```kdl
     appearance {
@@ -1536,8 +1549,9 @@ does on Wayland: through the Settings portal, with `ReadAll` and the
 - `rappel config defaults` prints every setting with its default, as KDL,
   with a comment above each setting that says what it does. The comment
   of a setting that takes one of a set of values names every one of them,
-  and that of a setting with a range states it. The first comment names
-  the version of rappel.
+  and that of a setting with a range states it. The report of a theme that
+  rappel lacks points there, since the names are too many for one line.
+  The first comment names the version of rappel.
 
 ## 16. Lifecycle and diagnostics
 
