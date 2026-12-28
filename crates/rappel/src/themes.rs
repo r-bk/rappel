@@ -6,8 +6,8 @@ use rappel_ui::{Palette, Rgba, Theme, ThemeName};
 use crate::{errors::CommandError, settings::THEMES};
 
 pub const THEME: &str =
-    "a built-in theme, which rappel config themes lists, or one of the group themes";
-const BASE: &str = "a built-in theme, which rappel config themes lists";
+    "a built-in theme, which `rappel config themes` lists, or one of the group themes";
+const BASE: &str = "a built-in theme, which `rappel config themes` lists";
 const COLOR: &str = "a color such as \"#1d1d20\"";
 const COLORS: [&str; 16] = [
     "black",
@@ -375,7 +375,7 @@ mod tests {
         assert_eq!(palette.colors, ThemeName::GnomeLight.palette().colors);
         assert_eq!(
             problems,
-            ["5:10: based-on takes a built-in theme, which rappel config themes lists"]
+            ["5:10: based-on takes a built-in theme, which `rappel config themes` lists"]
         );
         // Of two themes of one name the later one is kept, and takes no
         // color from the earlier one.
