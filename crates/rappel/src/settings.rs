@@ -113,12 +113,7 @@ appearance {
     color-scheme "system"
 
     // The palette of the terminal in light and in dark, or one for both,
-    // as in theme "nord". The built-in ones are "gnome-light", "gnome-dark",
-    // "solarized-dark", "solarized-light", "tango-dark", "tango-light",
-    // "ubuntu", "dracula", "nord", "gruvbox-dark", "gruvbox-light",
-    // "catppuccin-mocha", "catppuccin-latte", "tokyo-night",
-    // "tokyo-night-day", "one-dark", "one-light", "github-dark-default"
-    // and "github-light-default".
+    // as in theme "nord". rappel config themes lists the names.
     theme light="gnome-light" dark="gnome-dark"
 
     // Themes of your own, which theme takes by their names. A name takes
@@ -813,7 +808,7 @@ mod tests {
     // Simulates a user who reads there which values a setting takes: the
     // comment above each setting with choices names every value that
     // rappel lists when the setting is written wrong, and the one above
-    // theme every built-in theme.
+    // theme the command that lists the themes.
     #[test]
     fn names_every_choice_above_its_setting() {
         // The start of the line of each setting with choices, and a file
@@ -842,12 +837,11 @@ mod tests {
                 assert!(comment.contains(&written), "{setting}{written}");
             }
         }
-        // The problem of a wrong theme lists no names, and the comment
-        // above theme names every built-in one.
-        let comment = comment_above("theme light=");
-        for (name, _) in THEMES {
-            assert!(comment.contains(&format!("\"{name}\"")), "{name}");
-        }
+        // The problem of a wrong theme and the comment above theme list no
+        // names, and both name the command that does.
+        let command = "rappel config themes";
+        assert!(problem("appearance theme=\"x\"").contains(command));
+        assert!(comment_above("theme light=").contains(command));
     }
 
     // Exercises the comments of the text that `rappel config defaults`
@@ -1283,7 +1277,8 @@ mod tests {
         assert_eq!(settings.themes, palettes);
         assert_eq!(problems, Vec::<String>::new());
         // A name rappel lacks keeps the default, and is reported.
-        let wanted = "takes a built-in theme, which rappel config defaults lists, or one of the group themes";
+        let wanted =
+            "takes a built-in theme, which rappel config themes lists, or one of the group themes";
         let (settings, problems) = read("appearance {\n    theme dark=\"tango\"\n}");
         assert_eq!(settings.themes, Themes::default());
         assert_eq!(problems, [format!("2:11: dark {wanted}")]);
