@@ -31,6 +31,7 @@ architecture and the roadmap.
 | `release/about.*`               | the licenses of the crates in a release      |
 | `release/install.sh`            | the script that installs a release           |
 | `site/`                         | the website, one page without a build step   |
+| `.github/workflows/pages.yml`   | the deployment of the website                |
 | `.github/dependabot.yml`        | weekly updates of the actions and the crates |
 | `README.md`                     | what rappel is and how to install it         |
 | `CHANGELOG.md`                  | what each release changes, for users         |
