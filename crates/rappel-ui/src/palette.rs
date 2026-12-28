@@ -1,8 +1,8 @@
-use rappel_vt::{Color, fixed_color};
+use rappel_vt::{Color, ColorScheme, fixed_color};
 
-use crate::Rgba;
+use crate::{Rgba, theme::lightness};
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Palette {
     pub foreground: Rgba,
     pub background: Rgba,
@@ -10,6 +10,13 @@ pub struct Palette {
 }
 
 impl Palette {
+    pub fn scheme(&self) -> ColorScheme {
+        match lightness(self.foreground) > lightness(self.background) {
+            true => ColorScheme::Dark,
+            false => ColorScheme::Light,
+        }
+    }
+
     pub fn color(&self, color: Color) -> Option<Rgba> {
         match color {
             Color::Default => None,
@@ -28,8 +35,6 @@ impl Palette {
 
 #[cfg(test)]
 mod tests {
-    use rappel_vt::ColorScheme;
-
     use super::*;
     use crate::Theme;
 

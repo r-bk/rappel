@@ -522,6 +522,11 @@ terminal view that builds it from the row snapshots of `rappel-vt`
   (`themes.rs`): the terminal takes the palette's colors, and the chrome
   the colors that `Theme::gnome` gives for the palette's own scheme. The
   cursor and the selection keep following the accent.
+- `Theme::from_palette` builds the same around any palette, such as one of
+  the user's own. The palette is dark when its foreground is lighter than
+  its background (`Palette::scheme`). `ThemeName::gnome_on` gives the
+  GNOME theme that suits a background, and `ThemeName::gnome_under` the
+  one that suits a foreground.
 - The palette is opaque. A cell with the default background adds no fill,
   so the background of the scene shows through it, and every fill the
   terminal view adds is opaque: the selection colors of the theme are
