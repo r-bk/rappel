@@ -216,8 +216,8 @@ The binary (vision 6.1): it wires the library crates together. The root
     before it.
   - The comment of a setting with choices names each one, and that of a
     setting with a range states it, as rappel names them for a wrong
-    value. The report of a wrong theme lists no names, and the comment of
-    `theme` names every built-in one.
+    value. The report of a wrong theme and the comment of `theme` name
+    `rappel config themes` instead.
   - Every action has a default binding, and the comment of `keys` names
     every modifier and the tabs of `switch-tab`.
 - `rappel config theme` prints a theme with all of its colors

@@ -1551,9 +1551,10 @@ does on Wayland: through the Settings portal, with `ReadAll` and the
 - `rappel config defaults` prints every setting with its default, as KDL,
   with a comment above each setting that says what it does. The comment
   of a setting that takes one of a set of values names every one of them,
-  and that of a setting with a range states it. The report of a theme that
-  rappel lacks points there, since the names are too many for one line.
-  The first comment names the version of rappel.
+  and that of a setting with a range states it. The comment of `theme` and
+  the report of a theme that rappel lacks name `rappel config themes`
+  instead, since the themes are too many to list there. The first comment
+  names the version of rappel.
 
 ## 16. Lifecycle and diagnostics
 

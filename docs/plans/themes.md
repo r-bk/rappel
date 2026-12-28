@@ -161,10 +161,10 @@ Three draft pull requests, each stacked on the one before.
      colors, with the scheme worked out from the two main ones.
    - `rappel`: `Themes::read` reads `themes` before `theme`.
    - The printed defaults, vision 14.1 and 15, and the changelog.
-2. `rappel config theme` and `rappel config themes`, with the changelog.
+2. `rappel config theme` and `rappel config themes`, which the printed
+   defaults and the warnings then name, with the changelog.
 3. The 35 built-in themes: `themes.rs` of `rappel-ui`, the names in
-   `settings.rs`, `THIRD_PARTY_NOTICES.md`, the printed defaults, vision
-   14.1 and the changelog.
+   `settings.rs`, `THIRD_PARTY_NOTICES.md`, vision 14.1 and the changelog.
 
 Tests: each row of the table of wrong values, a theme with one color over
 each kind of base, dark and light worked out, a color changed on save, a
@@ -176,8 +176,11 @@ a palette of its own.
 
 - Until now an unknown name in `theme` was reported with all the names that
   rappel has. With 54 that is a wall of text, so the message now says that
-  `theme` takes a built-in theme, which `rappel config defaults` lists, or one
+  `theme` takes a built-in theme, which `rappel config themes` lists, or one
   of the group `themes`.
+- Until now the comment of `theme` in `rappel config defaults` named every
+  built-in theme. With 54 that takes 16 lines, so it now names
+  `rappel config themes`.
 - An older rappel reports `themes` as a name that is not a setting, and takes
   its default theme where `theme` names one of them.
 
