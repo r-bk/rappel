@@ -1,6 +1,6 @@
 use rappel_vt::ColorScheme;
 
-use crate::Rgba;
+use crate::{Palette, Rgba, Theme, theme::lightness};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ThemeName {
@@ -202,6 +202,24 @@ const GITHUB_LIGHT_DEFAULT: Builtin = Builtin {
 };
 
 impl ThemeName {
+    pub fn gnome_on(background: Rgba) -> ThemeName {
+        match is_dark(background) {
+            true => ThemeName::GnomeDark,
+            false => ThemeName::GnomeLight,
+        }
+    }
+
+    pub fn gnome_under(foreground: Rgba) -> ThemeName {
+        match is_dark(foreground) {
+            true => ThemeName::GnomeLight,
+            false => ThemeName::GnomeDark,
+        }
+    }
+
+    pub fn palette(self) -> Palette {
+        Theme::named(self, None, false).palette
+    }
+
     pub(crate) fn colors(self) -> Colors {
         match self {
             ThemeName::GnomeLight => Colors::Gnome(ColorScheme::Light),
@@ -225,6 +243,10 @@ impl ThemeName {
             ThemeName::GithubLightDefault => Colors::Palette(&GITHUB_LIGHT_DEFAULT),
         }
     }
+}
+
+fn is_dark(color: Rgba) -> bool {
+    lightness(color) < 0.5
 }
 
 pub(crate) fn rgb(hex: u32) -> Rgba {

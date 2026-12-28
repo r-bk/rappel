@@ -229,6 +229,15 @@ impl Theme {
         }
     }
 
+    pub fn from_palette(palette: &Palette, accent: Option<[u8; 3]>, high_contrast: bool) -> Theme {
+        let text = TextColors {
+            background: palette.background,
+            ink: palette.foreground,
+            colors: palette.colors,
+        };
+        Theme::build(palette.scheme(), accent, high_contrast, text)
+    }
+
     fn build(
         scheme: ColorScheme,
         accent: Option<[u8; 3]>,
@@ -469,6 +478,10 @@ fn view(scheme: ColorScheme) -> (Rgba, Rgba) {
         ),
         ColorScheme::Light => (Rgba::opaque(0xff, 0xff, 0xff), translucent(SHADE, 0.8)),
     }
+}
+
+pub(crate) fn lightness(color: Rgba) -> f64 {
+    oklab([color.r, color.g, color.b])[0]
 }
 
 pub(crate) fn over(top: Rgba, bottom: Rgba) -> Rgba {
@@ -881,6 +894,80 @@ mod tests {
             };
             assert_eq!(theme.scheme, scheme, "{name:?}");
         }
+    }
+
+    // Exercises a theme built from a palette alone.
+    // Simulates the user's own themes with the colors of built-in ones,
+    // dark and light, with an accent and high contrast, and ones whose
+    // foreground and background are both dark or both light.
+    #[test]
+    fn builds_a_theme_from_a_palette() {
+        let accent = Some([0xed, 0x5b, 0x00]);
+        for name in [
+            ThemeName::GnomeDark,
+            ThemeName::GnomeLight,
+            ThemeName::Nord,
+            ThemeName::SolarizedDark,
+            ThemeName::SolarizedLight,
+        ] {
+            let built_in = Theme::named(name, accent, true);
+            // The name gives the palette of its theme.
+            assert_eq!(name.palette(), built_in.palette);
+            // The palette gives the theme back: its scheme, the colors
+            // around the terminal, and the cursor and the selection.
+            let theme = Theme::from_palette(&name.palette(), accent, true);
+            assert_eq!(
+                theme,
+                Theme {
+                    unfocused_selection: theme.unfocused_selection,
+                    ..built_in.clone()
+                },
+                "{name:?}"
+            );
+            // The unfocused selection fades the opaque foreground of the
+            // palette, where gnome-light fades a translucent one.
+            assert_eq!(
+                theme.unfocused_selection,
+                faded(built_in.palette.foreground, 0.1)
+            );
+        }
+        // A foreground lighter than its background makes a dark theme,
+        // also where both are dark or both are light.
+        let scheme = |foreground, background| {
+            let palette = Palette {
+                foreground,
+                background,
+                ..ThemeName::Nord.palette()
+            };
+            Theme::from_palette(&palette, None, false).scheme
+        };
+        let [black, gray, silver, white] = [0x00, 0x40, 0xc0, 0xff].map(|v| Rgba::opaque(v, v, v));
+        assert_eq!(scheme(gray, black), ColorScheme::Dark);
+        assert_eq!(scheme(black, gray), ColorScheme::Light);
+        assert_eq!(scheme(white, silver), ColorScheme::Dark);
+        assert_eq!(scheme(silver, white), ColorScheme::Light);
+    }
+
+    // Exercises the GNOME theme that suits a background or a foreground.
+    // Simulates a theme of the user's own that names only one of them: a
+    // dark one, a light one, and grays on both sides of the middle of
+    // oklab's lightness.
+    #[test]
+    fn picks_the_gnome_theme_that_suits_a_color() {
+        // A dark background takes the dark theme, and a light one the
+        // light theme.
+        let on = |r, g, b| ThemeName::gnome_on(Rgba::opaque(r, g, b));
+        assert_eq!(on(0x0d, 0x19, 0x26), ThemeName::GnomeDark);
+        assert_eq!(on(0xfd, 0xf6, 0xe3), ThemeName::GnomeLight);
+        assert_eq!(on(0x60, 0x60, 0x60), ThemeName::GnomeDark);
+        assert_eq!(on(0x68, 0x68, 0x68), ThemeName::GnomeLight);
+        // A dark foreground takes the light theme, and a light one the
+        // dark theme.
+        let under = |r, g, b| ThemeName::gnome_under(Rgba::opaque(r, g, b));
+        assert_eq!(under(0x00, 0x00, 0x00), ThemeName::GnomeLight);
+        assert_eq!(under(0xff, 0xff, 0xff), ThemeName::GnomeDark);
+        assert_eq!(under(0x60, 0x60, 0x60), ThemeName::GnomeLight);
+        assert_eq!(under(0x68, 0x68, 0x68), ThemeName::GnomeDark);
     }
 
     // Exercises the cursor's standalone color for accents of the desktop.
