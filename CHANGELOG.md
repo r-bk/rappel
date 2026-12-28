@@ -30,6 +30,19 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
   A name takes ASCII letters, digits, `-` and `_`. A theme with the name of a
   built-in one takes its place.
+- `rappel config theme` prints a theme, built-in or your own, with all of
+  its colors. To start from a theme and change it, put the output into
+  `themes` of `config.kdl`:
+
+  ```console
+  $ rappel config theme nord
+  theme "nord" {
+      background "#2e3440"
+      foreground "#d8dee9"
+      ...
+      bright-white "#eceff4"
+  }
+  ```
 
 ### Changed
 
