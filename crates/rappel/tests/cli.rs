@@ -50,8 +50,8 @@ fn prints_the_defaults() {
     assert!(text.starts_with(&header), "{text}");
     // Without its comment and blank lines it prints the placement, the
     // opacity, the blur, the color scheme, the themes and, commented out,
-    // the font group, since the font follows the desktop, in the
-    // appearance group, then hide-on-focus-loss, confirm-close,
+    // the user's own themes, since the user has none, and the font group,
+    // since the font follows the desktop, in the appearance group, then hide-on-focus-loss, confirm-close,
     // notify-on-bell, notify-on-status-blocked, notify-on-status-done,
     // notify-on-status-error, notify-on-command-done, mark-claude-tabs,
     // restore-tabs, resume-claude-sessions-on-start,
@@ -71,6 +71,7 @@ fn prints_the_defaults() {
     assert!(
         settings.contains(
             "    opacity 1.0\n    blur #false\n    color-scheme \"system\"\n    theme light=\"gnome-light\" dark=\"gnome-dark\"\n\
+             \x20   /-themes {\n        theme \"my-nord\" {\n            based-on \"nord\"\n            bright-black \"#7b88a1\"\n        }\n    }\n\
              \x20   /-font {\n        family \"Ubuntu Sans Mono\"\n        size 13\n    }\n}\n\
              hide-on-focus-loss #false\nconfirm-close #true\nnotify-on-bell #true\nnotify-on-status-blocked #true\nnotify-on-status-done #true\nnotify-on-status-error #true\nnotify-on-command-done #false\nmark-claude-tabs #true\nrestore-tabs #true\nresume-claude-sessions-on-start #false\n/-resume-claude-sessions-prompt \"continue\"\nresume-programs-on-start #false\ninput-method \"auto\"\nterm \"auto\"\nshell-integration #true\ndamage-regions #true\nlog-level \"warn\"\nsystem-monitor {\n    enabled #false\n    show #true\n"
         ),

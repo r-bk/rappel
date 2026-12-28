@@ -31,6 +31,7 @@ mod strip;
 mod sysmon;
 mod tab;
 mod terminfo;
+mod themes;
 mod tips;
 mod toggle;
 mod version;

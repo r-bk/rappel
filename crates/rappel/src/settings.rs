@@ -10,7 +10,13 @@ use rappel_ui::{Theme, ThemeName};
 use rappel_vt::ProgramState;
 use tracing_subscriber::filter::{Directive, LevelFilter};
 
-use crate::{Error, bindings::KeyMap, errors::kind::*, sysmon::MonitorSettings};
+use crate::{
+    Error,
+    bindings::KeyMap,
+    errors::kind::*,
+    sysmon::MonitorSettings,
+    themes::{OwnThemes, THEME, ThemeChoice},
+};
 
 const OPACITY: f64 = 1.0;
 const BLUR: bool = false;
@@ -34,7 +40,7 @@ pub const LOG_LEVEL: &str = "warn";
 const LOG_FILTERS: &str = "a level or a filter, such as \"info\" or \"warn,rappel_render=debug\"";
 const TERMS: &str = "\"auto\" or the name of a terminfo entry, such as \"xterm-256color\"";
 const PROMPTS: &str = "text without control characters, such as \"continue\"";
-const THEMES: &[(&str, ThemeName)] = &[
+pub const THEMES: &[(&str, ThemeName)] = &[
     ("gnome-light", ThemeName::GnomeLight),
     ("gnome-dark", ThemeName::GnomeDark),
     ("solarized-dark", ThemeName::SolarizedDark),
@@ -64,7 +70,7 @@ const SCHEMES: &[(&str, Scheme)] = &[
 pub const DEFAULTS: &str = concat!(
     "// Every setting of rappel ",
     env!("CARGO_PKG_VERSION"),
-    r#" with its default. The config file is
+    r##" with its default. The config file is
 // $XDG_CONFIG_HOME/rappel/config.kdl, ~/.config/rappel/config.kdl by
 // default. It needs only the settings that it changes, and rappel reads
 // it again on save.
@@ -107,13 +113,28 @@ appearance {
     color-scheme "system"
 
     // The palette of the terminal in light and in dark, or one for both,
-    // as in theme "nord". The palettes are "gnome-light", "gnome-dark",
+    // as in theme "nord". The built-in ones are "gnome-light", "gnome-dark",
     // "solarized-dark", "solarized-light", "tango-dark", "tango-light",
     // "ubuntu", "dracula", "nord", "gruvbox-dark", "gruvbox-light",
     // "catppuccin-mocha", "catppuccin-latte", "tokyo-night",
     // "tokyo-night-day", "one-dark", "one-light", "github-dark-default"
     // and "github-light-default".
     theme light="gnome-light" dark="gnome-dark"
+
+    // Themes of your own, which theme takes by their names. A name takes
+    // ASCII letters, digits, - and _. A theme with the name of a built-in
+    // one takes its place. The colors are background, foreground, black,
+    // red, green, yellow, blue, magenta, cyan, white, and these eight with
+    // bright- before them. A color left out comes from the built-in theme
+    // that based-on names, or without it from gnome-light or gnome-dark,
+    // whichever suits the background, or the foreground when the theme
+    // gives no background. Remove the /- to set them.
+    /-themes {
+        theme "my-nord" {
+            based-on "nord"
+            bright-black "#7b88a1"
+        }
+    }
 
     // The font of the terminal and its size in points, from 1 to 200.
     // Without it rappel takes the monospace font of the desktop. Remove
@@ -295,7 +316,7 @@ keys {
     bind "Ctrl+Shift+A" { next-tab-that-needs-you }
     bind "Ctrl+Shift+M" { toggle-system-monitor }
 }
-"#
+"##
 );
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -309,24 +330,31 @@ pub enum Scheme {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Themes {
     pub scheme: Scheme,
-    pub light: ThemeName,
-    pub dark: ThemeName,
+    pub light: ThemeChoice,
+    pub dark: ThemeChoice,
 }
 
 impl Default for Themes {
     fn default() -> Self {
         Themes {
             scheme: Scheme::System,
-            light: ThemeName::GnomeLight,
-            dark: ThemeName::GnomeDark,
+            light: ThemeChoice::BuiltIn(ThemeName::GnomeLight),
+            dark: ThemeChoice::BuiltIn(ThemeName::GnomeDark),
         }
     }
 }
 
 impl Themes {
     fn read(parent: &Group<'_>) -> Themes {
-        let name = |value: rappel_config::Value<'_>| value.choice(THEMES);
-        let defaults = Themes::default();
+        let own = OwnThemes::read(parent);
+        let name = |value: rappel_config::Value<'_>| value.parsed(THEME, |name| own.find(name));
+        let mut defaults = Themes::default();
+        for (name, theme) in [
+            ("gnome-light", &mut defaults.light),
+            ("gnome-dark", &mut defaults.dark),
+        ] {
+            *theme = own.find(name).unwrap_or(*theme);
+        }
         let scheme = parent
             .setting("color-scheme")
             .and_then(|value| value.choice(SCHEMES))
@@ -356,12 +384,12 @@ impl Themes {
     }
 
     pub fn pick(&self, desktop: &Desktop) -> Theme {
-        let name = match (self.scheme, desktop.color_scheme) {
+        let theme = match (self.scheme, desktop.color_scheme) {
             (Scheme::Dark, _) | (Scheme::System, ColorScheme::Dark) => self.dark,
             (Scheme::Light, _)
             | (Scheme::System, ColorScheme::Light | ColorScheme::NoPreference) => self.light,
         };
-        Theme::named(name, desktop.accent, desktop.high_contrast)
+        theme.theme(desktop.accent, desktop.high_contrast)
     }
 }
 
@@ -694,7 +722,7 @@ mod tests {
     use rappel_text::{FontSize, Weight};
 
     use super::*;
-    use crate::errors::category;
+    use crate::{errors::category, themes::ThemeChoice::BuiltIn};
 
     fn read(text: &str) -> (Settings, Vec<String>) {
         let config = Config::parse(text.as_bytes());
@@ -783,7 +811,8 @@ mod tests {
     // prints.
     // Simulates a user who reads there which values a setting takes: the
     // comment above each setting with choices names every value that
-    // rappel lists when the setting is written wrong.
+    // rappel lists when the setting is written wrong, and the one above
+    // theme every built-in theme.
     #[test]
     fn names_every_choice_above_its_setting() {
         // The start of the line of each setting with choices, and a file
@@ -792,10 +821,9 @@ mod tests {
             ("edge ", "appearance {\n    placement edge=\"x\"\n}"),
             ("align ", "appearance {\n    placement align=\"x\"\n}"),
             ("color-scheme ", "appearance color-scheme=\"x\""),
-            ("theme light=", "appearance theme=\"x\""),
             ("input-method ", "input-method \"x\""),
             ("cards ", "system-monitor {\n    cards \"x\"\n}"),
-            ("theme \"", "system-monitor theme=\"x\""),
+            ("theme \"glow\"", "system-monitor theme=\"x\""),
             ("side ", "system-monitor side=\"x\""),
         ];
         for (setting, wrong) in settings {
@@ -812,6 +840,12 @@ mod tests {
                 };
                 assert!(comment.contains(&written), "{setting}{written}");
             }
+        }
+        // The problem of a wrong theme lists no names, and the comment
+        // above theme names every built-in one.
+        let comment = comment_above("theme light=");
+        for (name, _) in THEMES {
+            assert!(comment.contains(&format!("\"{name}\"")), "{name}");
         }
     }
 
@@ -852,9 +886,9 @@ mod tests {
     // Simulates a user who looks up a setting there: each setting and
     // group has a comment right above it, with a blank line above the
     // comment unless it opens its group. The settings that share the
-    // comment of the setting before them, the settings of the font and the
-    // bindings, which the comment of their group covers, follow the line
-    // before them.
+    // comment of the setting before them, the settings of the font, those
+    // of the example of a theme and the bindings, which the comment of their
+    // group covers, follow the line before them.
     #[test]
     fn puts_every_setting_under_a_comment_after_a_blank_line() {
         // The lines that the comment of a line before them covers.
@@ -865,6 +899,9 @@ mod tests {
             "critical ",
             "family ",
             "size ",
+            "theme \"my-nord\"",
+            "based-on ",
+            "bright-black ",
             "bind ",
         ];
         let lines: Vec<&str> = DEFAULTS.lines().map(str::trim_start).collect();
@@ -1216,8 +1253,8 @@ mod tests {
     #[test]
     fn reads_the_themes() {
         let both = |name| Themes {
-            light: name,
-            dark: name,
+            light: BuiltIn(name),
+            dark: BuiltIn(name),
             ..Themes::default()
         };
         // One name stands for both styles, without a problem.
@@ -1228,8 +1265,8 @@ mod tests {
         let (settings, problems) =
             read("appearance {\n    theme light=\"gnome-dark\" dark=\"gnome-light\"\n}");
         let swapped = Themes {
-            light: ThemeName::GnomeDark,
-            dark: ThemeName::GnomeLight,
+            light: BuiltIn(ThemeName::GnomeDark),
+            dark: BuiltIn(ThemeName::GnomeLight),
             ..Themes::default()
         };
         assert_eq!(settings.themes, swapped);
@@ -1238,21 +1275,20 @@ mod tests {
         let (settings, problems) =
             read("appearance {\n    theme light=\"solarized-light\" dark=\"tokyo-night\"\n}");
         let palettes = Themes {
-            light: ThemeName::SolarizedLight,
-            dark: ThemeName::TokyoNight,
+            light: BuiltIn(ThemeName::SolarizedLight),
+            dark: BuiltIn(ThemeName::TokyoNight),
             ..Themes::default()
         };
         assert_eq!(settings.themes, palettes);
         assert_eq!(problems, Vec::<String>::new());
-        // A name rappel lacks keeps the default, and is reported with the
-        // names that rappel knows.
-        let names = "gnome-light, gnome-dark, solarized-dark, solarized-light, tango-dark, tango-light, ubuntu, dracula, nord, gruvbox-dark, gruvbox-light, catppuccin-mocha, catppuccin-latte, tokyo-night, tokyo-night-day, one-dark, one-light, github-dark-default or github-light-default";
+        // A name rappel lacks keeps the default, and is reported.
+        let wanted = "takes a built-in theme, which rappel config defaults lists, or one of the group themes";
         let (settings, problems) = read("appearance {\n    theme dark=\"tango\"\n}");
         assert_eq!(settings.themes, Themes::default());
-        assert_eq!(problems, [format!("2:11: dark takes {names}")]);
+        assert_eq!(problems, [format!("2:11: dark {wanted}")]);
         let (settings, problems) = read("appearance {\n    theme \"tango\"\n}");
         assert_eq!(settings.themes, Themes::default());
-        assert_eq!(problems, [format!("2:11: theme takes {names}")]);
+        assert_eq!(problems, [format!("2:11: theme {wanted}")]);
     }
 
     // Exercises the color scheme that the file sets.
@@ -1269,8 +1305,8 @@ mod tests {
         );
         let dark = Themes {
             scheme: Scheme::Dark,
-            light: ThemeName::SolarizedLight,
-            dark: ThemeName::Nord,
+            light: BuiltIn(ThemeName::SolarizedLight),
+            dark: BuiltIn(ThemeName::Nord),
         };
         assert_eq!(settings.themes, dark);
         assert_eq!(problems, Vec::<String>::new());
@@ -1279,8 +1315,8 @@ mod tests {
             read("appearance {\n    color-scheme \"light\"\n    theme \"nord\"\n}");
         let light = Themes {
             scheme: Scheme::Light,
-            light: ThemeName::Nord,
-            dark: ThemeName::Nord,
+            light: BuiltIn(ThemeName::Nord),
+            dark: BuiltIn(ThemeName::Nord),
         };
         assert_eq!(settings.themes, light);
         assert_eq!(problems, Vec::<String>::new());
@@ -1305,7 +1341,7 @@ mod tests {
 
     // Exercises the table of the theme names.
     // Simulates a slip in a row of the table that gives a name the palette
-    // of another one.
+    // of another one, and a palette whose scheme does not suit its colors.
     #[test]
     fn gives_every_theme_name_its_own_palette() {
         let mut palettes = Vec::new();
@@ -1319,9 +1355,15 @@ mod tests {
                 .split('-')
                 .map(|word| word[..1].to_uppercase() + &word[1..])
                 .collect();
-            let theme = settings.themes.dark;
+            let BuiltIn(theme) = settings.themes.dark else {
+                panic!("{name}");
+            };
             assert_eq!(format!("{theme:?}"), variant);
-            palettes.push(Theme::named(theme, None, false).palette);
+            palettes.push(theme.palette());
+            // The scheme that the palette states is the one that its
+            // colors give a theme of the user's own.
+            let scheme = Theme::named(theme, None, false).scheme;
+            assert_eq!(theme.palette().scheme(), scheme, "{name}");
         }
         // No two names show the same palette.
         for (i, palette) in palettes.iter().enumerate() {
@@ -1507,16 +1549,16 @@ mod tests {
         // One theme for both ignores the style, and keeps the accent and
         // the contrast.
         let fixed = Themes {
-            light: ThemeName::GnomeDark,
-            dark: ThemeName::GnomeDark,
+            light: BuiltIn(ThemeName::GnomeDark),
+            dark: BuiltIn(ThemeName::GnomeDark),
             ..Themes::default()
         };
         assert_eq!(fixed.pick(&desktop(ColorScheme::Light)), dark);
         // A built-in palette of another project takes its own theme, with
         // the accent and the contrast of the desktop.
         let palettes = Themes {
-            light: ThemeName::SolarizedLight,
-            dark: ThemeName::Nord,
+            light: BuiltIn(ThemeName::SolarizedLight),
+            dark: BuiltIn(ThemeName::Nord),
             ..Themes::default()
         };
         let nord = Theme::named(ThemeName::Nord, Some([0x21, 0x90, 0xa4]), true);
