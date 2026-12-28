@@ -67,6 +67,10 @@ applies; these invariants add to it.
   of the compositor, since it crashes a client when that is vgem: it reads
   the PCI address of a device that has none
   ([device_select_wayland.c](https://gitlab.freedesktop.org/mesa/mesa/-/blob/mesa-26.2.4/src/vulkan/device-select-layer/device_select_wayland.c#L244-L247)).
+- KWin leaves the windows of the program that takes a screenshot out of
+  it, unless told otherwise with `hide-caller-windows`
+  ([ScreenShot2.xml](https://invent.kde.org/plasma/kwin/-/blob/v6.6.4/src/plugins/screenshot/org.kde.KWin.ScreenShot2.xml#L142-L144)).
+  `frame` shows them, since a client may run in a thread of the test.
 - A shortcut of an app is written to `kglobalshortcutsrc` before KWin
   starts, since the portal of KDE asks the user for any other.
 - labwc has no scripts, so the harness is a Wayland client of it
