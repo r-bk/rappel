@@ -118,6 +118,11 @@ What GNOME Shell does for rappel:
   without waiting on it, so a slow program cannot freeze the band
   ([wl_data_device](https://wayland.app/protocols/wayland#wl_data_device),
   [primary selection](https://wayland.app/protocols/primary-selection-unstable-v1)).
+- **It carries what the user drags over rappel.** It tells rappel where the
+  drag is and what it offers, and rappel answers whether it takes that.
+  After a drop rappel reads the list of the files, or the text, through
+  such a pipe too
+  ([wl_data_offer](https://wayland.app/protocols/wayland#wl_data_offer)).
 - **It gives the focus.** It gives the window the focus when rappel shows
   it with the token of the hotkey, and tells rappel when the focus comes
   and goes (vision 8.4).

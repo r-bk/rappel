@@ -184,6 +184,7 @@ impl Band {
                         | Event::Request { .. }
                         | Event::Quit { .. }
                         | Event::Restart { .. }
+                        | Event::Drop { .. }
                         | Event::Wake
                         | Event::OpenAbout { .. }
                         | Event::About(_)

@@ -145,8 +145,17 @@ The root `AGENTS.md` applies; these invariants add to it.
   binary has set one gives the window `FALLBACK_SIZE`, and a later
   `set_window_size` resizes it, since the binary sets the size only once
   the fonts are set up.
-- The pipes of the clipboard and the primary selection are non-blocking,
-  and the event loop serves them: rappel never waits on another program.
+- The pipes of the clipboard, the primary selection and drops are
+  non-blocking, and the event loop serves them: rappel never waits on
+  another program.
+- A drag over the surface of the band, or of window mode, is accepted when
+  it offers `text/uri-list` or text, and only as a copy, so that its source
+  never deletes a file whose path was only typed. One over the About window
+  is refused.
+- A drop is finished once it is read whole, and its offer is destroyed in
+  any case (`Taken` in `drops.rs`), so that its source does not wait. To
+  finish an offer without an action is a protocol error
+  ([wl_data_offer](https://wayland.app/protocols/wayland#wl_data_offer:request:finish)).
 - rappel sets a selection with the serial of its newest input event.
   Mutter ignores a selection whose serial is not newer than that of the
   one it has, so while rappel owns a selection and has no newer serial, a

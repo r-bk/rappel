@@ -63,7 +63,7 @@ pub(crate) fn receive<S: 'static>(
     mut done: impl FnMut(&mut S, String) + 'static,
 ) {
     if let Err(error) = nonblocking(&fd) {
-        tracing::warn!(%error, "rappel cannot read the pasted text");
+        tracing::warn!(%error, "rappel cannot read the pasted or dropped text");
         return;
     }
     let mut bytes = Vec::new();
@@ -78,7 +78,7 @@ pub(crate) fn receive<S: 'static>(
             Progress::Failed => PostAction::Remove,
         })
     }) {
-        tracing::warn!(%error, "rappel cannot read the pasted text");
+        tracing::warn!(%error, "rappel cannot read the pasted or dropped text");
     }
 }
 
@@ -117,7 +117,7 @@ fn read_some(file: &File, bytes: &mut Vec<u8>, limit: usize) -> Progress {
             Err(error) if error.kind() == ErrorKind::WouldBlock => break Progress::More,
             Err(error) if error.kind() == ErrorKind::Interrupted => {}
             Err(error) => {
-                tracing::info!(%error, "rappel cannot read the pasted text");
+                tracing::info!(%error, "rappel cannot read the pasted or dropped text");
                 break Progress::Failed;
             }
         }
@@ -125,7 +125,7 @@ fn read_some(file: &File, bytes: &mut Vec<u8>, limit: usize) -> Progress {
     if progress != Progress::Failed && bytes.len() > limit {
         tracing::info!(
             limit,
-            "the pasted text is larger than rappel takes, so it drops it"
+            "the pasted or dropped text is larger than rappel takes, so rappel leaves it out"
         );
         return Progress::Failed;
     }

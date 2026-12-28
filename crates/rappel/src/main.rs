@@ -8,6 +8,7 @@ mod claude;
 mod clicks;
 mod closing;
 mod copying;
+mod drops;
 mod finder;
 mod font;
 mod frame;
@@ -1861,6 +1862,47 @@ fn run(
                         finder.type_text(&text, &tabs);
                         pending = true;
                     } else if let Some(pane) = tabs.get(active).map(Tab::pane) {
+                        pending |= pane.io.paste(&text);
+                    }
+                }
+                Event::Drop { x, y, dropped } => {
+                    if closer.is_asking()
+                        || menu_tab.is_some()
+                        || monitor.lists()
+                        || naming.is_some()
+                        || listing
+                    {
+                        tracing::info!(
+                            "a question, a menu, a list or the name of a tab is open, so rappel ignores the drop"
+                        );
+                        continue;
+                    }
+                    let text = drops::text(dropped, &hostname);
+                    if text.is_empty() {
+                        continue;
+                    }
+                    pending |= picker.close();
+                    pending |= copier.close(&tabs);
+                    if finder.is_open() {
+                        finder.type_text(text.trim_end(), &tabs);
+                        pending = true;
+                        continue;
+                    }
+                    let to = frame.and_then(|frame| {
+                        let tab = tabs.get(active)?;
+                        tab.areas(frame.grid(), frame.line(), &mut areas, &mut cuts);
+                        let at = frame.device_point(x, y);
+                        areas.iter().position(|&area| inside(area, at))
+                    });
+                    if let Some(to) = to
+                        && focus_pane(&mut tabs, active, to, (focused, visible), &mut finder)
+                    {
+                        if window {
+                            platform.set_title(window_title(&tabs[active]));
+                        }
+                        pending = true;
+                    }
+                    if let Some(pane) = tabs.get(active).map(Tab::pane) {
                         pending |= pane.io.paste(&text);
                     }
                 }

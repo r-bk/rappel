@@ -1,6 +1,7 @@
 mod clipboard;
 mod cover;
 mod desktop;
+mod drops;
 mod hold;
 mod icon;
 mod instance;
@@ -21,6 +22,7 @@ pub mod errors {
 
 pub use clipboard::Selection;
 pub use desktop::{Antialiasing, ColorScheme, Desktop, Hinting, SubpixelOrder, TitlebarAction};
+pub use drops::Dropped;
 pub use errors::Error;
 pub use icon::Icon;
 pub use instance::{Claim, Forwarded, Name, Reply, Request, Requests, claim, forward};

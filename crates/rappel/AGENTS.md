@@ -654,6 +654,15 @@ The binary (vision 6.1): it wires the library crates together. The root
   or a leave, and without a drop on any action on the tabs but the switch
   to the pressed tab, since the bar draws the dragged tab as the active
   one.
+- A drop is pasted (`drops.rs`) into the pane under it, which takes the
+  focus of the tab first, and into the focused pane outside every pane.
+  Files go as words of the shell, each with a space after it: a path of
+  this machine, quoted unless it needs no quotes, or the URI of any other.
+  A name with a control character or not in UTF-8 is left out, since a
+  paste turns some of these characters into spaces, and the path could
+  then name another file. A drop closes quick pick and copy mode as a press
+  does, goes into the field of an open search as a paste does, and is
+  ignored while a question, a menu, a list or the name of a tab is open.
 - A double or triple click in the terminal takes the desktop's
   double-click time, and the middle button pastes the primary selection
   only while the desktop's `gtk-enable-primary-paste` is on.
