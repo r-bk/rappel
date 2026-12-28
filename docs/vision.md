@@ -247,6 +247,8 @@ Tabs behave like Guake's and look like Google Chrome's:
 - Scrollback with a memory cap, and search in it.
 - Smooth scrolling of the scrollback: the touchpad moves it by pixels.
 - Selection with the clipboard and the primary selection.
+- Files and text dropped on a pane are pasted into it, the paths of the
+  files quoted for the shell (`docs/plans/drag-and-drop.md`).
 - OSC 8 hyperlinks and URL detection.
 - Right-to-left and bidirectional text, such as Hebrew and Arabic, shown
   as Guake and Ptyxis show it (10.4).
@@ -1747,7 +1749,9 @@ about 20 s after it starts in a session of the harness, a time that the
 
 - OSC 52 may write the clipboard but may not read it, by default.
 - No title reporting back to the application.
-- Pasted text is sanitized, and bracketed paste is honored.
+- Pasted and dropped text is sanitized, and bracketed paste is honored.
+- The path of a dropped file is quoted for the shell. A name that holds a
+  control character is left out, since a line break in it could end a line.
 - OSC 8 links open only on Ctrl+click, and only for allowed schemes.
 - The D-Bus interface lives on the user's session bus only.
 - A program may place images over the text (kitty graphics protocol,

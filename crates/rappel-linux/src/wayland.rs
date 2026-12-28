@@ -117,6 +117,7 @@ use crate::{
     clipboard::{self, OFFERED, Selection},
     cover::Cover,
     desktop::{self, Desktop},
+    drops::{self, Dropped, Taken},
     errors::kind::*,
     hold::{Hold, Step},
     icon::{self, Icon, Order},
@@ -194,6 +195,11 @@ pub enum Event {
     Key(KeyEvent),
     Pointer(PointerEvent),
     Paste(String),
+    Drop {
+        x: f64,
+        y: f64,
+        dropped: Dropped,
+    },
     Wake,
     OpenAbout {
         token: Option<String>,
@@ -2064,6 +2070,15 @@ impl State {
         }
     }
 
+    fn dragged(&self, device: &WlDataDevice) -> Option<DragOffer> {
+        let own = self.keyboard.as_ref()?.clipboard.as_ref()?;
+        (own.inner() == device).then(|| own.data().drag_offer())?
+    }
+
+    fn droppable(&self, offer: &DragOffer) -> Option<&'static str> {
+        (offer.surface == self.surface).then(|| offer.with_mime_types(drops::preferred))?
+    }
+
     fn send(&self, text: Option<&Rc<[u8]>>, pipe: WritePipe) {
         if let Some(text) = text {
             clipboard::send(&self.handle, pipe.into(), text.clone());
@@ -2076,11 +2091,19 @@ impl DataDeviceHandler for State {
         &mut self,
         _: &Connection,
         _: &QueueHandle<Self>,
-        _: &WlDataDevice,
+        device: &WlDataDevice,
         _: f64,
         _: f64,
         _: &WlSurface,
     ) {
+        let Some(offer) = self.dragged(device) else {
+            return;
+        };
+        let mime = self.droppable(&offer);
+        offer.accept_mime_type(offer.serial, mime.map(str::to_owned));
+        if mime.is_some() {
+            offer.set_actions(DndAction::Copy, DndAction::Copy);
+        }
     }
 
     fn leave(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice) {}
@@ -2089,7 +2112,27 @@ impl DataDeviceHandler for State {
 
     fn selection(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice) {}
 
-    fn drop_performed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice) {}
+    fn drop_performed(&mut self, _: &Connection, _: &QueueHandle<Self>, device: &WlDataDevice) {
+        let Some(offer) = self.dragged(device) else {
+            return;
+        };
+        let mime = self.droppable(&offer);
+        let (x, y) = (offer.x, offer.y);
+        let taken = Taken::new(offer);
+        let Some(mime) = mime else {
+            return;
+        };
+        match taken.receive(mime) {
+            Err(error) => tracing::warn!(%error, "rappel cannot read what was dropped"),
+            Ok(pipe) => {
+                clipboard::receive(&self.handle, pipe.into(), move |state: &mut State, text| {
+                    let dropped = Dropped::read(mime, text);
+                    state.events.push(Event::Drop { x, y, dropped });
+                    taken.finish();
+                })
+            }
+        }
+    }
 }
 
 impl DataOfferHandler for State {
