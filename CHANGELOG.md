@@ -45,6 +45,30 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   ```
 - `rappel config themes` lists the names of all themes, the built-in ones and
   your own, sorted by name.
+- rappel has 35 more built-in themes, 54 in all. Pick them by their names,
+  as in `theme light="rose-pine-dawn" dark="rose-pine"`:
+
+  | Family          | Names                                                                     |
+  | --------------- | ------------------------------------------------------------------------- |
+  | Catppuccin      | `catppuccin-macchiato`, `catppuccin-frappe`                               |
+  | Cobalt2         | `cobalt2`                                                                 |
+  | Cyberdream      | `cyberdream`                                                              |
+  | Everforest      | `everforest-dark`, `everforest-light`                                     |
+  | Flexoki         | `flexoki-dark`, `flexoki-light`                                           |
+  | GitHub          | `github-dark-dimmed`                                                      |
+  | Iceberg         | `iceberg-dark`, `iceberg-light`                                           |
+  | Kanagawa        | `kanagawa-wave`, `kanagawa-dragon`, `kanagawa-lotus`                      |
+  | Melange         | `melange-dark`, `melange-light`                                           |
+  | Moonfly         | `moonfly`                                                                 |
+  | Night Owl       | `night-owl`, `light-owl`                                                  |
+  | Nightfly        | `nightfly`                                                                |
+  | Nightfox        | `nightfox`, `carbonfox`, `dayfox`                                         |
+  | Palenight       | `palenight`                                                               |
+  | Rose Pine       | `rose-pine`, `rose-pine-moon`, `rose-pine-dawn`                           |
+  | Selenized       | `selenized-dark`, `selenized-black`, `selenized-light`, `selenized-white` |
+  | Snazzy          | `snazzy`                                                                  |
+  | Solarized Osaka | `solarized-osaka`                                                         |
+  | Tokyo Night     | `tokyo-night-storm`, `tokyo-night-moon`                                   |
 
 ### Changed
 
