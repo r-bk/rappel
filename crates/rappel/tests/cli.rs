@@ -192,7 +192,7 @@ fn prints_a_theme() {
     let error = String::from_utf8(output.stderr).unwrap();
     assert_eq!(
         error,
-        "rappel: rappel has no theme \"sea\"; rappel config themes lists the ones it has\n"
+        "rappel: rappel has no theme \"sea\"; run `rappel config themes` to list the ones it has\n"
     );
     // A file that does not parse fails, with the place of the mistake.
     fs::write(&file, "appearance {\n    opacity \n").unwrap();
@@ -796,7 +796,7 @@ fn refuses_to_replace_a_newer_rappel_unless_allowed() {
     let stderr = String::from_utf8(output.stderr).unwrap();
     let wanted = format!(
         "rappel: the installed rappel 999.0.0 is newer than this rappel {}; \
-         give rappel install --allow-downgrade to replace it",
+         run `rappel install --allow-downgrade` to replace it",
         env!("CARGO_PKG_VERSION")
     );
     assert!(stderr.lines().any(|line| line == wanted), "{stderr}");
@@ -1088,8 +1088,8 @@ fn refuses_to_install_outside_a_session_unless_unattended() {
     let text = String::from_utf8(output.stderr).unwrap();
     let wanted = "rappel: this shell is not in a GNOME, KDE Plasma or Budgie session on Wayland \
                   (no XDG_CURRENT_DESKTOP, no XDG_SESSION_TYPE, no WAYLAND_DISPLAY); \
-                  run rappel install in a terminal of that session, or give it \
-                  --unattended to install for the next login";
+                  run `rappel install` in a terminal of that session, or give it \
+                  `--unattended` to install for the next login";
     assert!(text.lines().any(|line| line == wanted), "{text}");
     assert!(!scratch.home.join(".local").exists());
     assert_eq!(scratch.calls(), "");

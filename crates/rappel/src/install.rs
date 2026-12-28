@@ -227,12 +227,12 @@ fn path_note(bin: &Path, binary: &Path, path: Option<OsString>, new: bool) -> Op
     let (bin, binary) = (bin.display(), binary.display());
     Some(match new {
         true => format!(
-            "{bin} is new and not in PATH, so run rappel as {binary} for now; a new login \
+            "{bin} is new and not in PATH, so run rappel as `{binary}` for now; a new login \
              adds it where ~/.profile adds the directory once it exists, as on Ubuntu, and \
              elsewhere add it to PATH in the startup file of your shell"
         ),
         false => format!(
-            "{bin} is not in PATH, so run rappel as {binary}, or add {bin} to PATH in the \
+            "{bin} is not in PATH, so run rappel as `{binary}`, or add {bin} to PATH in the \
              startup file of your shell"
         ),
     })

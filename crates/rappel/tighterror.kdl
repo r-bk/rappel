@@ -4,7 +4,7 @@ module errors {
     }
     category Command {
         spec { category-type #true }
-        error NOT_STARTED display="no running rappel took the command, and the session bus started none; rappel run starts one"
+        error NOT_STARTED display="no running rappel took the command, and the session bus started none; `rappel run` starts one"
         error BUS_FAILED display="the command cannot reach the running rappel" {
             spec { format "{error}" }
             field error type="rappel_linux::errors::BusError"
@@ -24,7 +24,7 @@ module errors {
             field problem type="rappel_config::Problem"
         }
         error NO_THEME display="rappel has no theme of this name" {
-            spec { format "rappel has no theme {name:?}; rappel config themes lists the ones it has" }
+            spec { format "rappel has no theme {name:?}; run `rappel config themes` to list the ones it has" }
             field name type="&'a str"
         }
         error NOT_A_DIRECTORY display="the path for the terminfo entry is not a directory" {
@@ -136,9 +136,9 @@ module errors {
             field dnf type="String"
         }
         error NO_HOME display="rappel finds no home directory: HOME is not an absolute path"
-        error INSTALL_AS_ROOT display="run rappel install as the user who uses rappel, not as root"
-        error INSTALL_OUTSIDE display="rappel install runs outside a GNOME, KDE Plasma or Budgie session on Wayland" {
-            spec { format "this shell is not in a GNOME, KDE Plasma or Budgie session on Wayland ({found}); run rappel install in a terminal of that session, or give it --unattended to install for the next login" }
+        error INSTALL_AS_ROOT display="run `rappel install` as the user who uses rappel, not as root"
+        error INSTALL_OUTSIDE display="`rappel install` runs outside a GNOME, KDE Plasma or Budgie session on Wayland" {
+            spec { format "this shell is not in a GNOME, KDE Plasma or Budgie session on Wayland ({found}); run `rappel install` in a terminal of that session, or give it `--unattended` to install for the next login" }
             field found type="String"
         }
         error INSTALL_AMBIGUOUS display="rappel supports more than one desktop of this system" {
@@ -146,7 +146,7 @@ module errors {
             field found type="String"
         }
         error INSTALL_NEWER display="the installed rappel is newer than this one" {
-            spec { format "the installed rappel {installed} is newer than this rappel {own}; give rappel install --allow-downgrade to replace it" }
+            spec { format "the installed rappel {installed} is newer than this rappel {own}; run `rappel install --allow-downgrade` to replace it" }
             field installed type="String"
             field own type="&'static str"
         }

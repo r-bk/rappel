@@ -148,7 +148,7 @@ appearance {
     color-scheme "system"
 
     // The palette of the terminal in light and in dark, or one for both,
-    // as in theme "nord". rappel config themes lists the names.
+    // as in theme "nord". Run `rappel config themes` to list the names.
     theme light="gnome-light" dark="gnome-dark"
 
     // Themes of your own, which theme takes by their names. A name takes
@@ -158,8 +158,8 @@ appearance {
     // bright- before them. A color left out comes from the built-in theme
     // that based-on names, or without it from gnome-light or gnome-dark,
     // whichever suits the background, or the foreground when the theme
-    // gives no background. Remove the /- to set them. rappel config theme
-    // nord prints a whole theme in this form.
+    // gives no background. Remove the /- to set them. Run
+    // `rappel config theme nord` to print a whole theme in this form.
     /-themes {
         theme "my-nord" {
             based-on "nord"
@@ -874,7 +874,7 @@ mod tests {
         }
         // The problem of a wrong theme and the comment above theme list no
         // names, and both name the command that does.
-        let command = "rappel config themes";
+        let command = "`rappel config themes`";
         assert!(problem("appearance theme=\"x\"").contains(command));
         assert!(comment_above("theme light=").contains(command));
     }
@@ -1312,8 +1312,7 @@ mod tests {
         assert_eq!(settings.themes, palettes);
         assert_eq!(problems, Vec::<String>::new());
         // A name rappel lacks keeps the default, and is reported.
-        let wanted =
-            "takes a built-in theme, which rappel config themes lists, or one of the group themes";
+        let wanted = "takes a built-in theme, which `rappel config themes` lists, or one of the group themes";
         let (settings, problems) = read("appearance {\n    theme dark=\"tango\"\n}");
         assert_eq!(settings.themes, Themes::default());
         assert_eq!(problems, [format!("2:11: dark {wanted}")]);
