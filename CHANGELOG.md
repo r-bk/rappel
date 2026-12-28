@@ -43,11 +43,14 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
       bright-white "#eceff4"
   }
   ```
+- `rappel config themes` lists the names of all themes, the built-in ones and
+  your own, sorted by name.
 
 ### Changed
 
 - When `theme` names a theme that rappel does not have, the warning no longer
-  lists every built-in theme. `rappel config defaults` lists them.
+  lists every built-in theme. Neither does the comment of `theme` in
+  `rappel config defaults`. `rappel config themes` lists them.
 
 ## [0.26.0] - 2026-12-27
 
