@@ -515,6 +515,9 @@ fn reports_a_path_that_cannot_be_read() {
     let error = Config::load(&fixture("")).err().unwrap();
     // Check that the error is the one for an unreadable file.
     assert_eq!(error.kind(), READ_FAILED);
+    // Check that read gives the cause.
+    let cause = Config::read(&fixture("")).err().unwrap();
+    assert_eq!(cause.kind(), std::io::ErrorKind::IsADirectory);
 }
 
 // Exercises a group that the file does not hold.
