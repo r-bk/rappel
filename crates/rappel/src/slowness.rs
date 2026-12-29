@@ -4,7 +4,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use rappel_render::Wait;
+use rappel_render::{Acquired, Wait};
 use rustix::time::{ClockId, clock_gettime};
 
 const LATE: Duration = Duration::from_millis(250);
@@ -70,7 +70,7 @@ impl Slowness {
         let Some(input) = input else {
             return;
         };
-        self.last_input = Some(now.at);
+        self.count_input(now.at);
         if self.asked {
             self.typed.get_or_insert(now.at);
         }
@@ -104,12 +104,18 @@ impl Slowness {
         }
     }
 
-    pub fn wait_for_image(&mut self, wait: Wait, skipped: bool) {
+    pub fn wait_for_image(&mut self, now: Instant, wait: Wait, acquired: Acquired) {
         match wait.gpu {
             true => self.waits.gpu += wait.time,
             false => self.waits.images += wait.time,
         }
-        self.waits.skipped += u32::from(skipped);
+        self.waits.skipped += u32::from(acquired == Acquired::Skipped);
+        let seen = self
+            .last_input
+            .is_some_and(|at| now.saturating_duration_since(at) <= wait.time + LATE);
+        if wait.time >= LATE && seen {
+            self.notice(now);
+        }
     }
 
     pub fn ask_frame(&mut self, now: Instant) {
@@ -124,6 +130,10 @@ impl Slowness {
         self.wait_for_answer(now);
         self.asked = false;
         self.typed = None;
+    }
+
+    pub fn count_input(&mut self, now: Instant) {
+        self.last_input = Some(now);
     }
 
     pub fn forget_input(&mut self) {
@@ -266,7 +276,9 @@ mod tests {
             time: ms(3),
             gpu: false,
         };
-        rappel.slowness.wait_for_image(wait, false);
+        rappel
+            .slowness
+            .wait_for_image(rappel.now(), wait, Acquired::Ready);
         rappel.slowness.ask_frame(rappel.now());
         rappel.work(8, 5);
         rappel.wake(16, None);
@@ -301,11 +313,15 @@ mod tests {
             time: ms(1_000),
             gpu,
         };
-        rappel.slowness.wait_for_image(late(false), true);
+        rappel
+            .slowness
+            .wait_for_image(rappel.now(), late(false), Acquired::Skipped);
         rappel.work(1_003, 2);
         // The key was pressed 800 ms ago, all of them within the last turn.
         rappel.wake(0, Some(800));
-        rappel.slowness.wait_for_image(late(true), true);
+        rappel
+            .slowness
+            .wait_for_image(rappel.now(), late(true), Acquired::Skipped);
         rappel.work(1_001, 1);
         assert_eq!(
             rappel.slowness.seen,
@@ -321,6 +337,58 @@ mod tests {
                 ..Seen::default()
             }
         );
+    }
+
+    // Exercises a late image that keeps no turn, since another thread waits
+    // for it. It counts only when someone uses rappel.
+    // Simulates images that take 600 ms, long after the last key, then right
+    // after one.
+    #[test]
+    fn notices_a_late_image_after_a_key() {
+        let mut rappel = Loop::new();
+        let wait = Wait {
+            time: ms(600),
+            gpu: false,
+        };
+        rappel.wake(1_000, Some(1));
+        rappel.work(1, 1);
+        rappel.wake(60_000, None);
+        rappel
+            .slowness
+            .wait_for_image(rappel.now(), wait, Acquired::Ready);
+        rappel.work(1, 1);
+        assert_eq!(rappel.slowness.deadline(), None);
+        // The key comes just before the wait, and rappel draws its echo.
+        rappel.wake(1_000, Some(1));
+        rappel.work(1, 1);
+        rappel.wake(610, None);
+        rappel
+            .slowness
+            .wait_for_image(rappel.now(), wait, Acquired::Ready);
+        rappel.work(1, 1);
+        assert_eq!(rappel.slowness.seen.waits.images, ms(600));
+        assert_eq!(rappel.slowness.seen.input, ms(0));
+    }
+
+    // Exercises a late image after a request that is no key of the window.
+    // Simulates the hotkey, which shows the band 20 ms before its first image
+    // starts to take 600 ms.
+    #[test]
+    fn notices_a_late_image_after_a_request() {
+        let mut rappel = Loop::new();
+        let wait = Wait {
+            time: ms(600),
+            gpu: false,
+        };
+        rappel.wake(60_000, None);
+        rappel.slowness.count_input(rappel.now());
+        rappel.work(1, 1);
+        rappel.wake(620, None);
+        rappel
+            .slowness
+            .wait_for_image(rappel.now(), wait, Acquired::Ready);
+        rappel.work(1, 1);
+        assert_eq!(rappel.slowness.seen.waits.images, ms(600));
     }
 
     // Exercises a key that was late before rappel could read it.

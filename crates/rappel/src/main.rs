@@ -1056,6 +1056,7 @@ fn run(
                     if request == Request::NewTab && configured {
                         actions.push(TabAction::New);
                     }
+                    slowness.count_input(Instant::now());
                     let activates = token.is_some() && !platform.is_covered();
                     let effect = toggle.request(Instant::now(), request, focused, activates);
                     match effect {
@@ -2651,7 +2652,7 @@ fn run(
         if let (true, Some(drawn), true, None) = (toggle.faded_out(now), frame, pending, awaited) {
             let (width, height) = drawn.device();
             let acquired = renderer.acquire(width, height)?;
-            slowness.wait_for_image(renderer.last_wait(), acquired == Acquired::Skipped);
+            slowness.wait_for_image(now, renderer.last_wait(), acquired);
             if acquired == Acquired::Waiting {
                 continue;
             }
@@ -2708,7 +2709,7 @@ fn run(
         };
         let (width, height) = frame.device();
         let acquired = renderer.acquire(width, height)?;
-        slowness.wait_for_image(renderer.last_wait(), acquired == Acquired::Skipped);
+        slowness.wait_for_image(now, renderer.last_wait(), acquired);
         if acquired != Acquired::Ready {
             continue;
         }

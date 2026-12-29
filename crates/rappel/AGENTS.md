@@ -786,8 +786,10 @@ The binary (vision 6.1): it wires the library crates together. The root
   to the frame callback once a key or a click has come. It logs one line for
   10 s when one of them takes 250 ms or more (`docs/plans/slowness.md`).
   Every `acquire` goes with `wait_for_image`, and every frame shown with
-  `ask_frame`. The end of the focus and of the window forget the last key,
-  since a compositor answers no frame of a window that nobody sees.
+  `ask_frame`. A late image keeps no turn, so it counts by itself, but only
+  when a key, a click or a request came shortly before or during the wait.
+  The end of the focus and of the window forget the last key, since a
+  compositor answers no frame of a window that nobody sees.
 - The main loop asks for a frame callback before every present, and
   presents again only once it comes, or after `FRAME_WAIT`. It takes
   snapshots and builds the scene only once `acquire` has an image, and
