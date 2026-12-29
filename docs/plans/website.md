@@ -36,6 +36,17 @@ One pull request:
 4. **github: deploy the site to GitHub Pages.** A push to `main` that
    changes `site/` or `THIRD_PARTY_NOTICES.md` deploys it.
 
+Another one, once the maintainer was happy with the page:
+
+1. **site: coding: move the styles of every page to `base.css`.**
+2. **site: add pages with the documentation.** Seven pages in `site/docs/`,
+   with a page that lists them: the install, the first steps, the settings,
+   the shortcuts and commands, the themes and fonts, the work in the
+   terminal, and the system monitor with Claude Code. The front page links
+   to them where it names what they explain.
+3. **app: test that the site explains every setting**, with its default,
+   **lists every shortcut**, with its action, and **names every theme**.
+
 The address is `https://r-bk.github.io/rappel/`.
 
 The first version of the page was a drawing of a cliff with a climber on a
@@ -55,6 +66,9 @@ instead (2026-12-28).
 | The page works without JavaScript                         | It then shows all its text and pictures, without the choices, the zoom and the copying. Readers who ask for reduced motion get no zoom either                                                                                               |
 | The page follows `main`, not the releases                 | A fix of the page need not wait for a release. Between a merge and the next release the page may show a theme that the released rappel does not have yet                                                                                    |
 | The notices are deployed too                              | The page holds the colors and the fonts of other projects, whose licenses ask that their notices go with them. `site/NOTICES.md` has those of the fonts, so that a release does not carry them. The link works only on the deployed page    |
+| The documentation is HTML by hand too                     | Seven pages need no generator, and one would bring a build step. The frame around the text is the same in each file                                                                                                                         |
+| The settings page has words of its own                    | The comments of `rappel config defaults` are for a reader who has the file open. The page groups the settings by what they are about, and links to the pages that show their use. The test keeps the names and the defaults the same        |
+| The documentation works without JavaScript                | A script adds the buttons that copy and the colors of the themes. The text, the links and the names of the themes are in the HTML                                                                                                           |
 | A workflow deploys `site/`                                | The other way to publish takes a branch, with its root or `docs/` ([sources](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)), and `docs/` holds these plans |
 
 ## The pictures
@@ -111,8 +125,6 @@ workflow needs. Only `main` may deploy.
 
 ## Later
 
-- Pages with the documentation, which the page links to. The maintainer
-  asked for them once this page is final (2026-12-29).
 - A link to the page in the README and in the About box of the repository,
   once the page is up.
 - A command that takes the pictures again for a new release.

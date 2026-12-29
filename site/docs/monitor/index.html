@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'">
+<title>System monitor and Claude Code - rappel</title>
+<meta name="description" content="The cards, the marks on the tabs, and how programs report a status.">
+<meta name="theme-color" content="#06080c">
+<link rel="canonical" href="https://r-bk.github.io/rappel/docs/monitor/">
+<link rel="icon" href="../../icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../base.css">
+<link rel="stylesheet" href="../docs.css">
+<script type="module" src="../docs.js"></script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to the text</a>
+<header class="bar">
+<a class="mark" href="../../"><img src="../../icon.svg" alt="" width="26" height="26">rappel</a>
+<a href="../">Documentation</a>
+<a href="https://github.com/r-bk/rappel">GitHub</a>
+</header>
+<div class="page">
+<nav class="side" aria-label="Documentation">
+<ul>
+<li><a href="../install/">Install</a></li>
+<li><a href="../first-steps/">First steps</a></li>
+<li><a href="../settings/">Settings</a></li>
+<li><a href="../shortcuts/">Shortcuts and commands</a></li>
+<li><a href="../themes/">Themes and fonts</a></li>
+<li><a href="../terminal/">Working in the terminal</a></li>
+<li><a href="../monitor/" aria-current="page">System monitor and Claude Code</a>
+<ul>
+<li><a href="#turn-on">Turn on the system monitor</a></li>
+<li><a href="#tabs">Claude Code on the tabs</a></li>
+<li><a href="#cards-claude">Usage and sessions cards</a></li>
+<li><a href="#resume">Sessions after a restart</a></li>
+<li><a href="#status">Status from your own programs</a></li>
+</ul>
+</li>
+</ul>
+</nav>
+<main id="content">
+<h1>System monitor and Claude Code</h1>
+<p class="about">The cards, the marks on the tabs, and how programs report a status.</p>
+<h2 id="turn-on">Turn on the system monitor</h2>
+<p>The panel is off until you enable it:</p>
+<pre><code>system-monitor {
+    enabled #true
+}</code></pre>
+<p>It then shows above your prompt, and <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>M</kbd> hides and shows it. Click a card for more: the programs that use the most CPU, memory or disk, or the traffic of each network interface.</p>
+<h3 id="cards">Cards and looks</h3>
+<p>Pick the cards, their order and one of three looks:</p>
+<pre><code>system-monitor {
+    enabled #true
+    cards "cpu" "memory" "disk" "top"
+    theme "led"
+}</code></pre>
+<figure><img src="../../img/glow.webp" width="4600" height="252" loading="lazy" alt="The cards with glowing lines"><figcaption><code>theme "glow"</code></figcaption></figure>
+<figure><img src="../../img/led.webp" width="4600" height="252" loading="lazy" alt="The cards with cells like a hardware meter"><figcaption><code>theme "led"</code></figcaption></figure>
+<figure><img src="../../img/fill.webp" width="4600" height="252" loading="lazy" alt="The cards with graphs that fill them"><figcaption><code>theme "fill"</code></figcaption></figure>
+<p><code>compact #true</code> halves the height, and <code>side "right"</code> puts the cards in a column. <a href="../settings/#system-monitor">Settings</a> has the rest.</p>
+<h2 id="tabs">Claude Code on the tabs</h2>
+<p>A tab that runs Claude Code shows a sparkle, and next to it what the session does. This works without any setup, but not inside tmux.</p>
+<img src="../../img/tabs.webp" width="3791" height="154" loading="lazy" alt="Seven tabs. Five have a sparkle, and next to it dots, an exclamation mark, or nothing">
+<div class="table"><table>
+<thead><tr><th>Mark</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td>three dots</td><td>it works</td></tr>
+<tr><td>an exclamation mark</td><td>it waits for your answer or a permission</td></tr>
+<tr><td>a check mark</td><td>it is done; the mark goes once you look at the tab</td></tr>
+<tr><td>a cross</td><td>it failed</td></tr>
+</tbody></table></div>
+<p>When a session starts to wait, is done or fails while you are elsewhere, you get a desktop notification. A click on it shows the tab. <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>A</kbd> goes to the next tab that needs you. To turn some of this off:</p>
+<pre><code>mark-claude-tabs #false
+notify-on-status-done #false</code></pre>
+<h2 id="cards-claude">Usage and sessions cards</h2>
+<p>Two cards of the system monitor show how much of your limits you have used, and which sessions are at work. Claude Code has to report to rappel for that. This adds rappel to the status line and the hooks in the settings of Claude Code:</p>
+<pre><code>rappel claude install</code></pre>
+<p>Then name the cards:</p>
+<pre><code>system-monitor {
+    enabled #true
+    cards "cpu" "memory" "claude-usage" "claude-sessions"
+    theme "led"
+}</code></pre>
+<div class="two">
+<img src="../../img/claude-usage.webp" width="1988" height="1276" loading="lazy" alt="The usage card with its list open: the share used of the 5-hour and the weekly limit, and when each resets">
+<img src="../../img/claude-sessions.webp" width="1988" height="1276" loading="lazy" alt="The sessions card with its list open: the name of each session, whether it is busy, and its subagents">
+</div>
+<ul>
+<li>The usage card has a ring for the 5-hour limit and one for the week. The mark on a ring is the time that has passed: a ring past its mark runs out early at this pace. Claude Code reports the limits to Pro, Max and Ultra subscribers, after the first reply of a session.</li>
+<li>The sessions card counts the busy sessions out of all that run on this machine, and their subagents.</li>
+<li>Click a card for its list.</li>
+</ul>
+<p>If you have a status line of your own, the install stops and changes nothing, since Claude Code runs only one. The line of rappel is empty. <code>rappel claude</code> prints what the install adds, and <code>rappel claude uninstall</code> removes it.</p>
+<h2 id="resume">Sessions after a restart</h2>
+<p>rappel can bring back the Claude Code sessions of your tabs when it starts again, for example after an update or a login:</p>
+<pre><code>resume-claude-sessions-on-start #true</code></pre>
+<p>Each pane then runs <code>claude --resume</code> with its session as soon as its shell is ready. Typing before that cancels it. The session comes back without the flags that it ran with. To have it go on by itself, add a first prompt:</p>
+<pre><code>resume-claude-sessions-prompt "continue"</code></pre>
+<h2 id="status">Status from your own programs</h2>
+<p>Any program can show its status on its tab through the <a href="https://www.superlogical.com/rex/docs/build/program-status">Program Status Protocol</a>, as Claude Code does. A script needs one <code>printf</code>:</p>
+<pre><code>status() { printf '\033]7501;%s\033\\' "$1"; }
+
+status state=working:progress=40:app=backup
+status state=blocked:kind=question:app=backup
+status state=done:app=backup</code></pre>
+<ul>
+<li><code>state</code> is <code>working</code>, <code>blocked</code>, <code>done</code>, <code>error</code> or <code>idle</code>, and <code>clear</code> removes the status.</li>
+<li><code>progress</code>, from 0 to 100, goes with <code>working</code> and <code>blocked</code>.</li>
+<li><code>kind</code> says what a <code>blocked</code> program waits for: <code>permission</code>, <code>question</code> or <code>auth</code>.</li>
+<li><code>msg</code> is a text for the notification, in base64: <code>msg=$(printf 'Backup finished' | base64 -w0)</code>.</li>
+</ul>
+<p>rappel also shows the progress of programs that report it the way ConEmu does, and the notifications that programs send the way iTerm2 or urxvt do:</p>
+<pre><code>printf '\033]9;4;1;40\033\\'
+printf '\033]9;The backup is done\033\\'
+printf '\033]777;notify;Backup;It is done\033\\'</code></pre>
+<nav class="turn" aria-label="Pages before and after">
+<a rel="prev" href="../terminal/"><span>Before</span>Working in the terminal</a>
+</nav>
+</main>
+</div>
+</body>
+</html>

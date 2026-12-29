@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Working in the terminal - rappel</title>
+<meta name="description" content="Quick pick, copy mode, search, links, shell integration and ssh.">
+<meta name="theme-color" content="#06080c">
+<link rel="canonical" href="https://r-bk.github.io/rappel/docs/terminal/">
+<link rel="icon" href="../../icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../base.css">
+<link rel="stylesheet" href="../docs.css">
+<script type="module" src="../docs.js"></script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to the text</a>
+<header class="bar">
+<a class="mark" href="../../"><img src="../../icon.svg" alt="" width="26" height="26">rappel</a>
+<a href="../">Documentation</a>
+<a href="https://github.com/r-bk/rappel">GitHub</a>
+</header>
+<div class="page">
+<nav class="side" aria-label="Documentation">
+<ul>
+<li><a href="../install/">Install</a></li>
+<li><a href="../first-steps/">First steps</a></li>
+<li><a href="../settings/">Settings</a></li>
+<li><a href="../shortcuts/">Shortcuts and commands</a></li>
+<li><a href="../themes/">Themes and fonts</a></li>
+<li><a href="../terminal/" aria-current="page">Working in the terminal</a>
+<ul>
+<li><a href="#quick-pick">Quick pick</a></li>
+<li><a href="#copy-mode">Copy mode</a></li>
+<li><a href="#search">Search</a></li>
+<li><a href="#links">Links</a></li>
+<li><a href="#paste">Copy, paste and drop</a></li>
+<li><a href="#shell-integration">Shell integration</a></li>
+<li><a href="#term">TERM and ssh</a></li>
+<li><a href="#images">Images</a></li>
+</ul>
+</li>
+<li><a href="../monitor/">System monitor and Claude Code</a></li>
+</ul>
+</nav>
+<main id="content">
+<h1>Working in the terminal</h1>
+<p class="about">Quick pick, copy mode, search, links, shell integration and ssh.</p>
+<h2 id="quick-pick">Quick pick</h2>
+<p><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>P</kbd> puts a label of one or two letters on each link, file path and commit hash on the screen. Only paths that exist get one. Then type a label:</p>
+<div class="table"><table>
+<thead><tr><th>Type</th><th>To</th></tr></thead>
+<tbody>
+<tr><td>the label</td><td>copy the text</td></tr>
+<tr><td>the label with <kbd>Shift</kbd></td><td>put the text at your prompt</td></tr>
+<tr><td>the label with <kbd>Ctrl</kbd></td><td>open it: a web address in the browser, a file in its app. A link that a program made shows its address first, and <kbd>Enter</kbd> opens it</td></tr>
+<tr><td><kbd>Escape</kbd></td><td>leave</td></tr>
+</tbody></table></div>
+<img src="../../img/pick.webp" width="3340" height="1400" loading="lazy" alt="Quick pick: one letter marks each commit hash and file path on the screen">
+<h2 id="copy-mode">Copy mode</h2>
+<p><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>S</kbd> lets you select text with the keyboard, in the scrollback too. A yellow label in the tab bar shows that it is on. Your typing does not reach the shell until you leave.</p>
+<div class="table"><table>
+<thead><tr><th>Key</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td>the arrows, or <kbd>h</kbd> <kbd>j</kbd> <kbd>k</kbd> <kbd>l</kbd></td><td>move by a character or a line</td></tr>
+<tr><td><kbd>b</kbd> and <kbd>w</kbd>, or <kbd>Ctrl</kbd> with <kbd>Left</kbd> and <kbd>Right</kbd></td><td>move by a word</td></tr>
+<tr><td><kbd>0</kbd> and <kbd>$</kbd>, or <kbd>Home</kbd> and <kbd>End</kbd></td><td>go to the start or the end of the line</td></tr>
+<tr><td><kbd>g</kbd> and <kbd>G</kbd></td><td>go to the top or the bottom</td></tr>
+<tr><td><code>[</code> and <code>]</code></td><td>go to the previous or next prompt</td></tr>
+<tr><td><kbd>v</kbd> and <kbd>V</kbd></td><td>select characters, or whole lines</td></tr>
+<tr><td><kbd>o</kbd></td><td>select the output of the command under the cursor</td></tr>
+<tr><td><kbd>y</kbd> or <kbd>Enter</kbd></td><td>copy and leave</td></tr>
+<tr><td><kbd>/</kbd></td><td>search, and go to the match</td></tr>
+<tr><td><kbd>Escape</kbd></td><td>clear the selection, then leave</td></tr>
+</tbody></table></div>
+<h2 id="search">Search</h2>
+<p><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>F</kbd> searches the scrollback of the pane. <kbd>Enter</kbd> goes to the older match and <kbd>Shift</kbd> <kbd>Enter</kbd> to the newer one. <kbd>Alt</kbd> <kbd>C</kbd> matches the case, <kbd>Alt</kbd> <kbd>W</kbd> takes whole words, and <kbd>Alt</kbd> <kbd>R</kbd> takes a regular expression. <kbd>Escape</kbd> closes the search.</p>
+<h2 id="links">Links</h2>
+<p>Hold <kbd>Ctrl</kbd> and click a web address, or a link that a program made. For a link of a program, its address shows by the pointer while you hold <kbd>Ctrl</kbd>, so that you see where it goes.</p>
+<h2 id="paste">Copy, paste and drop</h2>
+<ul>
+<li>Selecting text with the mouse is enough to paste it with <kbd>Shift</kbd> <kbd>Insert</kbd> or a middle click, here or in another app. <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>C</kbd> copies it to the clipboard, and <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>V</kbd> pastes the clipboard.</li>
+<li>In releases after 0.27.0, you can drop files and text on a pane. Files become their paths, quoted for the shell.</li>
+</ul>
+<h2 id="shell-integration">Shell integration</h2>
+<p>When rappel knows where each command starts and ends, it can do more:</p>
+<ul>
+<li>The prompt of a command that failed gets a red bar.</li>
+<li><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>L</kbd> copies the output of the last command.</li>
+<li><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Left</kbd> and <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Right</kbd> scroll from prompt to prompt.</li>
+<li><a href="../settings/#notify-on-command-done"><code>notify-on-command-done</code></a> tells you when a long command ends.</li>
+</ul>
+<p>You need to do nothing for this in bash 5.1 or newer, zsh, fish 4 and Nushell. rappel loads its part into bash and zsh after your own startup files, and the other two do it on their own. <code>shell-integration #false</code> turns it off.</p>
+<p>A shell that you start inside another gets it from a line in its startup file. For <code>~/.bashrc</code>:</p>
+<pre><code>[ "$TERM_PROGRAM" = rappel ] &amp;&amp; command -v rappel &gt;/dev/null &amp;&amp;
+    source &lt;(rappel shell-integration bash)</code></pre>
+<p>and for <code>~/.zshrc</code>:</p>
+<pre><code>[ "$TERM_PROGRAM" = rappel ] &amp;&amp; command -v rappel &gt;/dev/null &amp;&amp;
+    eval "$(rappel shell-integration zsh)"</code></pre>
+<h2 id="term">TERM and ssh</h2>
+<p>Tabs start with <code>TERM=xterm-256color</code>, which works everywhere. rappel also has an entry of its own, which tells programs about curly underlines and more. To install it for the whole system:</p>
+<pre><code>rappel terminfo install</code></pre>
+<p>New tabs then get <code>TERM=xterm-rappel</code>. Hosts that you reach with ssh do not know that name, so in bash and zsh the shell integration runs <code>ssh</code> with <code>xterm-256color</code>. In fish and Nushell, or with the integration off, add this to <code>~/.ssh/config</code>. It needs OpenSSH 8.7 or newer:</p>
+<pre><code>Match exec "sh -c 'test \"$TERM\" = xterm-rappel'"
+    SetEnv TERM=xterm-256color</code></pre>
+<h2 id="images">Images</h2>
+<p>Programs can draw images through the graphics protocol of kitty and the inline images of iTerm2. Images inside tmux and animations do not show.</p>
+<nav class="turn" aria-label="Pages before and after">
+<a rel="prev" href="../themes/"><span>Before</span>Themes and fonts</a>
+<a rel="next" href="../monitor/"><span>Next</span>System monitor and Claude Code</a>
+</nav>
+</main>
+</div>
+</body>
+</html>

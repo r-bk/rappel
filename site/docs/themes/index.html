@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Themes and fonts - rappel</title>
+<meta name="description" content="All built-in themes, a theme of your own, fonts and transparency.">
+<meta name="theme-color" content="#06080c">
+<link rel="canonical" href="https://r-bk.github.io/rappel/docs/themes/">
+<link rel="icon" href="../../icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../base.css">
+<link rel="stylesheet" href="../docs.css">
+<script type="module" src="../docs.js"></script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to the text</a>
+<header class="bar">
+<a class="mark" href="../../"><img src="../../icon.svg" alt="" width="26" height="26">rappel</a>
+<a href="../">Documentation</a>
+<a href="https://github.com/r-bk/rappel">GitHub</a>
+</header>
+<div class="page">
+<nav class="side" aria-label="Documentation">
+<ul>
+<li><a href="../install/">Install</a></li>
+<li><a href="../first-steps/">First steps</a></li>
+<li><a href="../settings/">Settings</a></li>
+<li><a href="../shortcuts/">Shortcuts and commands</a></li>
+<li><a href="../themes/" aria-current="page">Themes and fonts</a>
+<ul>
+<li><a href="#pick">Pick a theme</a></li>
+<li><a href="#built-in">The built-in themes</a></li>
+<li><a href="#own">Make your own</a></li>
+<li><a href="#fonts">Fonts</a></li>
+<li><a href="#transparency">Transparency</a></li>
+</ul>
+</li>
+<li><a href="../terminal/">Working in the terminal</a></li>
+<li><a href="../monitor/">System monitor and Claude Code</a></li>
+</ul>
+</nav>
+<main id="content">
+<h1>Themes and fonts</h1>
+<p class="about">All built-in themes, a theme of your own, fonts and transparency.</p>
+<h2 id="pick">Pick a theme</h2>
+<p>rappel follows the dark and light style of your desktop, with a theme for each:</p>
+<pre><code>appearance {
+    theme light="solarized-light" dark="nord"
+}</code></pre>
+<p>One name, as in <code>theme "nord"</code>, stays for both. With <code>color-scheme "dark"</code> or <code>"light"</code> rappel keeps to one style, whatever the desktop does.</p>
+<h2 id="built-in">The built-in themes</h2>
+<p>A click on one copies a line for <code>config.kdl</code> that sets it. In a terminal, <code>rappel config themes</code> lists the names.</p>
+<ul class="gallery">
+<li>carbonfox</li>
+<li>catppuccin-frappe</li>
+<li>catppuccin-latte</li>
+<li>catppuccin-macchiato</li>
+<li>catppuccin-mocha</li>
+<li>cobalt2</li>
+<li>cyberdream</li>
+<li>dayfox</li>
+<li>dracula</li>
+<li>everforest-dark</li>
+<li>everforest-light</li>
+<li>flexoki-dark</li>
+<li>flexoki-light</li>
+<li>github-dark-default</li>
+<li>github-dark-dimmed</li>
+<li>github-light-default</li>
+<li>gnome-dark</li>
+<li>gnome-light</li>
+<li>gruvbox-dark</li>
+<li>gruvbox-light</li>
+<li>iceberg-dark</li>
+<li>iceberg-light</li>
+<li>kanagawa-dragon</li>
+<li>kanagawa-lotus</li>
+<li>kanagawa-wave</li>
+<li>light-owl</li>
+<li>melange-dark</li>
+<li>melange-light</li>
+<li>moonfly</li>
+<li>night-owl</li>
+<li>nightfly</li>
+<li>nightfox</li>
+<li>nord</li>
+<li>one-dark</li>
+<li>one-light</li>
+<li>palenight</li>
+<li>rose-pine</li>
+<li>rose-pine-dawn</li>
+<li>rose-pine-moon</li>
+<li>selenized-black</li>
+<li>selenized-dark</li>
+<li>selenized-light</li>
+<li>selenized-white</li>
+<li>snazzy</li>
+<li>solarized-dark</li>
+<li>solarized-light</li>
+<li>solarized-osaka</li>
+<li>tango-dark</li>
+<li>tango-light</li>
+<li>tokyo-night</li>
+<li>tokyo-night-day</li>
+<li>tokyo-night-moon</li>
+<li>tokyo-night-storm</li>
+<li>ubuntu</li>
+</ul>
+<h2 id="own">Make your own</h2>
+<p>Give your theme a name, start from a built-in one with <code>based-on</code>, and set the colors that you want to change:</p>
+<pre><code>appearance {
+    themes {
+        theme "my-nord" {
+            based-on "nord"
+            bright-black "#7b88a1"
+        }
+    }
+    theme light="solarized-light" dark="my-nord"
+}</code></pre>
+<ul>
+<li>The colors are <code>background</code>, <code>foreground</code>, <code>black</code>, <code>red</code>, <code>green</code>, <code>yellow</code>, <code>blue</code>, <code>magenta</code>, <code>cyan</code>, <code>white</code>, and these last eight with <code>bright-</code> before them.</li>
+<li>Without <code>based-on</code>, the colors that you leave out come from <code>gnome-light</code> or <code>gnome-dark</code>, whichever suits your background.</li>
+<li>A name takes ASCII letters, digits, <code>-</code> and <code>_</code>. A theme with the name of a built-in one takes its place.</li>
+</ul>
+<p>To start from all the colors of a theme, print it and put the output into <code>themes</code>:</p>
+<pre><code>rappel config theme nord</code></pre>
+<h2 id="fonts">Fonts</h2>
+<p>rappel takes the monospace font of your desktop, and its size. To use another one:</p>
+<pre><code>appearance {
+    font {
+        family "JetBrains Mono"
+        size 12
+    }
+}</code></pre>
+<p>The antialiasing and the hinting are those of your desktop. On Plasma, run <code>rappel restart</code> after you change them.</p>
+<h2 id="transparency">Transparency</h2>
+<p><code>opacity</code> lets the desktop show through the background. Text, images and the colors that programs set stay as they are. <code>blur</code> softens what shows through, where the desktop offers that:</p>
+<pre><code>appearance {
+    opacity 0.85
+    blur #true
+}</code></pre>
+<nav class="turn" aria-label="Pages before and after">
+<a rel="prev" href="../shortcuts/"><span>Before</span>Shortcuts and commands</a>
+<a rel="next" href="../terminal/"><span>Next</span>Working in the terminal</a>
+</nav>
+</main>
+</div>
+</body>
+</html>

@@ -30,7 +30,8 @@ architecture and the roadmap.
 | `.github/workflows/release.yml` | the release, on a version tag                |
 | `release/about.*`               | the licenses of the crates in a release      |
 | `release/install.sh`            | the script that installs a release           |
-| `site/`                         | the website, one page without a build step   |
+| `site/`                         | the website, HTML without a build step       |
+| `site/docs/`                    | the documentation for users                  |
 | `.github/workflows/pages.yml`   | the deployment of the website                |
 | `.github/dependabot.yml`        | weekly updates of the actions and the crates |
 | `README.md`                     | what rappel is and how to install it         |
@@ -501,6 +502,11 @@ so rebase it as any other branch, with the commit of Dependabot as it is.
   today. A change to what it describes, such as the keymap, compose, the
   repeats, the key events, their encoding or the hotkey, updates it in the
   same pull request.
+- `site/docs/` explains to users how to use rappel. A change to what a page
+  describes, such as a setting, a key, a command or the install, updates it
+  in the same pull request. The tests check that the pages name every
+  setting with its default, every shortcut and every theme, not what they
+  say about them.
 - `docs/claude.md` describes what rappel does with Claude Code: the
   settings and commands, the files of Claude Code that rappel reads and
   writes, and the database that `rappel claude report` keeps. A change to
