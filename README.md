@@ -5,6 +5,8 @@ at the top of the screen and hides it again. It can also run as an ordinary
 window. It has tabs and splits, follows the dark and light style of the
 desktop, and can draw a system monitor next to the terminal.
 
+[![rappel with code, a git log and a test run in three panes, a system monitor with two Claude Code cards along its top and tabs along its bottom](docs/img/rappel.webp)](https://r-bk.github.io/rappel/)
+
 With [Claude Code](https://code.claude.com/docs/en/overview), a tab shows
 the status of its session, a session can resume after a restart of rappel,
 and the system monitor can show the sessions and the usage.

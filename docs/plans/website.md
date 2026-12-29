@@ -57,6 +57,7 @@ Since the README had grown crowded (2026-12-29):
 
 1. **site: add what only the README explained.**
 2. **docs: point the README to the site for the install.**
+3. **docs: add a picture of rappel to the README.**
 
 The address is `https://r-bk.github.io/rappel/`.
 
@@ -112,6 +113,10 @@ names of the sessions and the numbers are made up. A script kept the CPU
 and the disk busy for the graphs. The CPU card shows the 4 CPUs of the
 container, and in `band`, `band-large`, `band-narrow` and `zoom` the disk
 card shows the traffic of the container alone.
+
+The picture of the README, `docs/img/rappel.webp`, is taken as `band` is,
+from 0.28.0 and with the cards of Claude Code in place of the top programs.
+It is stored without loss, which takes less space here.
 
 The pictures of the keyboard are rendered in Blender from a model made for
 the page, with a capture of rappel as the light of the screen. The legends
