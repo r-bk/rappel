@@ -43,7 +43,9 @@ rappel notices that it is slow when one of these takes 250 ms or more:
 - a key or a click, from its time in the event to the time rappel reads it;
 - a turn of the main loop, from the events it reads to its next sleep;
 - the frame callback of the compositor, for a frame drawn shortly after a key
-  or a click, or one that a key or a click still finds unanswered.
+  or a click, or one that a key or a click still finds unanswered;
+- the wait for an image, when a key, a click or a request such as the hotkey
+  came during it or shortly before.
 
 It logs one line for the 10 s that follow, so a long slow time gives a line
 each 10 s. A rappel that exits on its own, as after `rappel quit` or `rappel
