@@ -75,6 +75,7 @@
 <p>Outside the session where you will use rappel, the install needs <code>--unattended</code>. rappel then starts at the next login, if it cannot start at once:</p>
 <pre><code>wget -nv -O- https://github.com/r-bk/rappel/releases/latest/download/install.sh | sh -s -- --unattended</code></pre>
 <p>On a system with more than one desktop that suits rappel, name yours with <code>--desktop gnome</code>, <code>--desktop plasma</code> or <code>--desktop budgie</code>, after <code>--unattended</code>.</p>
+<p>An unattended install still refuses an X11 session. It refuses the session of any other desktop too, unless you name one with <code>--desktop</code>.</p>
 <h2 id="check">Check where a release comes from</h2>
 <p>Each release comes with a signed statement that rappel's release workflow built it. With <code>--verify-attestation</code> the script checks that before it installs:</p>
 <pre><code>wget -nv -O- https://github.com/r-bk/rappel/releases/latest/download/install.sh | sh -s -- --verify-attestation</code></pre>
@@ -83,9 +84,13 @@
 <pre><code>gh attestation verify ~/.local/bin/rappel -R r-bk/rappel \
   --signer-workflow r-bk/rappel/.github/workflows/release.yml \
   --source-ref refs/tags/0.27.0</code></pre>
+<p>The same command checks an archive that you downloaded yourself, with its path in place of <code>~/.local/bin/rappel</code> and its version in place of <code>0.27.0</code>.</p>
+<p>Without <code>gh</code>, compare the installed rappel with the checksums of its release, with its version in place of <code>0.27.0</code>. That shows that the file is intact, but not who built it:</p>
+<pre><code>wget -nv -O- https://github.com/r-bk/rappel/releases/download/0.27.0/SHA256SUMS |
+  sed -n 's|  .*/rappel$|  .local/bin/rappel|p' | env -C ~ sha256sum -c</code></pre>
 <h2 id="uninstall">Uninstall</h2>
 <pre><code>rappel uninstall</code></pre>
-<p>This removes what the install wrote, and what rappel added to the settings of Claude Code. A running rappel keeps running until you quit it. Your settings and your saved tabs stay.</p>
+<p>This removes what the install wrote, and what rappel added to the settings of Claude Code. A running rappel keeps running until you quit it. Your settings stay, and so do your saved tabs in <code>~/.local/state/rappel</code>.</p>
 <ul>
 <li><code>rappel uninstall --dry-run</code> prints what would go, and changes nothing.</li>
 <li><code>rappel uninstall --purge</code> removes your settings and saved tabs too. Run <code>rappel quit</code> first, since a running rappel may save its tabs again.</li>
