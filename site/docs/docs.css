@@ -11,6 +11,29 @@
     --edge: rgb(255 255 255 / 0.12);
 }
 
+@media (prefers-color-scheme: light) {
+    :root {
+        --page: #f7f8fa;
+        --text: #12161d;
+        --dim: #525c6a;
+        --focus: #1a5fd0;
+        --key: #dbe0e7;
+        --key-top: #fff;
+        --key-side: #a0aab7;
+        --bar: #fff;
+        --band: #eceff3;
+        --line: #d7dce3;
+        --code: #e8ebf0;
+        --block: #eceff3;
+        --key-hover: #cbd2db;
+        --strong: #000;
+        --soft: #333b47;
+        --target: #b92c06;
+        --edge: rgb(0 0 0 / 0.16);
+        color-scheme: light;
+    }
+}
+
 html {
     scroll-padding-top: 84px;
 }

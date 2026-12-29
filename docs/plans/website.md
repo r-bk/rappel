@@ -47,6 +47,12 @@ Another one, once the maintainer was happy with the page:
 3. **app: test that the site explains every setting**, with its default,
    **lists every shortcut**, with its action, and **names every theme**.
 
+A last one, which the maintainer asked for (2026-12-29):
+
+1. **site: coding: add variables for the colors of the documentation.**
+2. **site: follow the browser's light or dark setting in the
+   documentation.** The front page stays dark.
+
 The address is `https://r-bk.github.io/rappel/`.
 
 The first version of the page was a drawing of a cliff with a climber on a
@@ -62,7 +68,8 @@ instead (2026-12-28).
 | The pictures of rappel are captures                       | They show what a user gets. The large letters are HTML, since the reader types them                                                                                                                                                         |
 | The page binds no shortcut but `Enter`                    | The browser has a use for `F12` and the shortcuts. The keys turn red, and the browser still gets them. The browser has no use for `Enter` while nothing has the focus. Only letters without `Ctrl`, `Alt` or `Super` go to the large line   |
 | The keyboard is pictures, not 3D in the browser           | It looks the same on every GPU and weighs less than a 3D library. A key turns red by showing its part of a second picture, where all keys are red                                                                                           |
-| The page is dark, except for the part in the picked theme | The light of the terminal on the keys shows only in the dark. The part in the theme starts with `gnome-light`, a default of rappel                                                                                                          |
+| The front page is dark, except for the picked theme       | The light of the terminal on the keys shows only in the dark. The part in the theme starts with `gnome-light`, a default of rappel                                                                                                          |
+| The documentation follows the browser, light or dark      | Its pages are for reading, and hold nothing that needs the dark. The pictures of rappel stay as they were taken                                                                                                                             |
 | The page works without JavaScript                         | It then shows all its text and pictures, without the choices, the zoom and the copying. Readers who ask for reduced motion get no zoom either                                                                                               |
 | The page follows `main`, not the releases                 | A fix of the page need not wait for a release. Between a merge and the next release the page may show a theme that the released rappel does not have yet                                                                                    |
 | The notices are deployed too                              | The page holds the colors and the fonts of other projects, whose licenses ask that their notices go with them. `site/NOTICES.md` has those of the fonts, so that a release does not carry them. The link works only on the deployed page    |
