@@ -58,8 +58,10 @@ instead (2026-12-28).
 
 The pictures of rappel (`band`, `band-large`, `band-narrow`, `zoom`,
 `glow`, `led`, `fill`, `pick`, `tabs`, `claude-usage` and
-`claude-sessions` in `site/img`) are frames of rappel 0.27.0 in an isolated
-GNOME Shell 50 of `rappel-harness`, with Ubuntu Sans Mono. They are taken
+`claude-sessions` in `site/img`) are frames of rappel 0.27.0, or of `main`
+soon after it, in an isolated GNOME Shell 50 of `rappel-harness`, with
+Ubuntu Sans Mono. The cards in them have the theme `led`, except for `glow`
+and `fill`, so that they look the same all over the page. They are taken
 at scale 4, the highest that GNOME Shell offers there, so that they stay
 sharp on a large or dense screen. `band` is `band-large` at half its size,
 for the other screens. The browser takes the one with at least 1.5 times the
@@ -78,8 +80,9 @@ The programs in them are real, except for Claude Code: the panes send the
 status reports (OSC 7501) that it sends, and a script wrote the sessions
 files and gave `rappel claude report` the limits and the subagents. The
 names of the sessions and the numbers are made up. A script kept the CPU
-and the disk busy for the graphs, and the CPU card shows the 4 CPUs of the
-container.
+and the disk busy for the graphs. The CPU card shows the 4 CPUs of the
+container, and in `band`, `band-large`, `band-narrow` and `zoom` the disk
+card shows the traffic of the container alone.
 
 The pictures of the keyboard are rendered in Blender from a model made for
 the page, with a capture of rappel as the light of the screen. The legends
