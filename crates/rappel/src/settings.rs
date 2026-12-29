@@ -1681,4 +1681,49 @@ mod tests {
         shown.sort();
         assert_eq!(shown, expected);
     }
+
+    // Exercises the shortcuts that the documentation on the site lists.
+    // Simulates a new shortcut, a removed one and a changed key that leave
+    // the page as it was.
+    #[test]
+    fn the_site_lists_every_shortcut() {
+        // The page sums up the keys of the second tab to the ninth.
+        let summed: Vec<String> = (2..=9)
+            .map(|tab| format!("bind \"Alt+{tab}\" {{ switch-tab {tab} }}"))
+            .collect();
+        let (mut expected, rest): (Vec<&str>, Vec<&str>) = DEFAULTS
+            .lines()
+            .map(str::trim)
+            .filter(|line| line.starts_with("bind "))
+            .partition(|line| !summed.iter().any(|bind| bind == line));
+        assert_eq!(rest, summed);
+        // Each row holds the keys and then the action.
+        let page = site_page("shortcuts");
+        let mut shown: Vec<String> = page
+            .split("<table class=\"keys\">")
+            .skip(1)
+            .flat_map(|table| {
+                table
+                    .split_once("</table>")
+                    .unwrap()
+                    .0
+                    .split("<tr>")
+                    .skip(1)
+            })
+            .map(|row| {
+                let (keys, rest) = row.split_once("</td>").unwrap();
+                let keys: Vec<&str> = keys
+                    .split("<kbd>")
+                    .skip(1)
+                    .map(|key| key.split_once("</kbd>").unwrap().0)
+                    .collect();
+                let (_, rest) = rest.split_once("<code>").unwrap();
+                let (action, _) = rest.split_once("</code>").unwrap();
+                format!("bind \"{}\" {{ {action} }}", keys.join("+"))
+            })
+            .collect();
+        expected.sort();
+        shown.sort();
+        assert_eq!(shown, expected);
+    }
 }
