@@ -1,3 +1,5 @@
+use std::time::{Duration, Instant};
+
 use rappel_ui::{Rgba, Scene};
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
@@ -18,6 +20,12 @@ pub enum Presented {
     Skipped,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Wait {
+    pub time: Duration,
+    pub gpu: bool,
+}
+
 pub struct Instance(wgpu::Instance);
 
 impl Default for Instance {
@@ -32,6 +40,7 @@ pub struct WindowRenderer {
     config: wgpu::SurfaceConfiguration,
     configured: bool,
     damage: Option<Damage>,
+    wait: Wait,
 }
 
 impl WindowRenderer {
@@ -72,6 +81,7 @@ impl WindowRenderer {
             },
             configured: false,
             damage: Some(Damage::default()),
+            wait: Wait::default(),
         })
     }
 
@@ -93,6 +103,10 @@ impl WindowRenderer {
 
     pub fn draws_translucent(&self) -> bool {
         self.config.alpha_mode == wgpu::CompositeAlphaMode::PreMultiplied
+    }
+
+    pub fn last_wait(&self) -> Wait {
+        self.wait
     }
 
     pub fn set_damage_regions(&mut self, on: bool) {
@@ -118,7 +132,14 @@ impl WindowRenderer {
         {
             self.configure(scene.width, scene.height)?;
         }
-        let Some(frame) = self.acquire()? else {
+        let gpu = !self.gpu.is_idle();
+        let started = Instant::now();
+        let frame = self.acquire();
+        self.wait = Wait {
+            time: started.elapsed(),
+            gpu,
+        };
+        let Some(frame) = frame? else {
             return Ok(Presented::Skipped);
         };
         let view = frame

@@ -15,6 +15,8 @@ add to it.
   size, the background or the frame change, so that a repaint works out
   no shadow. It leaves out decorations, graphs and the cursor. It is for
   small windows that change rarely, such as About.
+- `WindowRenderer::last_wait` gives how long the last `present` waited for
+  its image, and whether the GPU still had work when the wait began.
 - Vulkan only for now. No wgpu call marked `unsafe`: no unchecked shader
   modules, no pipeline caches, no HAL access.
 - The target is `Rgba8Unorm` offscreen and `Bgra8Unorm` in a window, never an
