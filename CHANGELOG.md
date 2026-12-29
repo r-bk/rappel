@@ -12,13 +12,19 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   a space, so that a drop of `my notes.txt` gives `'/home/me/my notes.txt'`.
   A link gives its address. rappel leaves out a file whose name holds a
   control character, such as a line break.
-- When rappel reacts slowly to keys or clicks, it writes a line to its log
-  that says what it waited for, and never what you typed. This shows the
+- When keys, clicks or the picture take long, rappel writes a line to its
+  log that says what it waited for, and never what you typed. This shows the
   lines of today:
 
   ```sh
   journalctl --user -u app-io.rbk.rappel.service --since today -g 'rappel was slow'
   ```
+
+### Fixed
+
+- rappel reads keys and clicks at once even when the desktop or the graphics
+  driver is late to take its picture. Until now each of them could wait for
+  up to a second.
 
 ## [0.27.0] - 2026-12-28
 
