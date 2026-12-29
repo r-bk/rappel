@@ -1,0 +1,100 @@
+@font-face { font-family: "Archivo"; src: url("fonts/archivo.woff2") format("woff2"); font-weight: 400 800; font-stretch: 100% 125%; font-display: swap; }
+@font-face { font-family: "Ubuntu Sans Mono derivative rappel"; src: url("fonts/ubuntu-sans-mono.woff2") format("woff2"); font-weight: 400 700; font-display: swap; }
+
+:root {
+    --ink: #06080c;
+    --text: #e8ebf1;
+    --dim: #a3acbb;
+    --red: #e23a0e;
+    --gutter: clamp(18px, 4.4vw, 76px);
+    --mono: "Ubuntu Sans Mono derivative rappel", monospace;
+    color-scheme: dark;
+}
+
+* {
+    box-sizing: border-box;
+    margin: 0;
+}
+
+html {
+    background: var(--ink);
+    scroll-behavior: smooth;
+    -webkit-text-size-adjust: 100%;
+}
+
+body {
+    color: var(--text);
+    font: 400 clamp(17px, 0.55vw + 11px, 20px)/1.5 "Archivo", sans-serif;
+    overflow-wrap: break-word;
+}
+
+img {
+    display: block;
+    max-width: 100%;
+    height: auto;
+}
+
+button {
+    font: inherit;
+    color: inherit;
+    background: none;
+    border: 0;
+    padding: 0;
+    cursor: pointer;
+}
+
+a {
+    color: inherit;
+    text-underline-offset: 0.22em;
+    text-decoration-thickness: 1px;
+}
+
+:focus-visible {
+    outline: 3px solid #7fb2ff;
+    outline-offset: 4px;
+}
+
+h1,
+h2 {
+    font-weight: 700;
+    font-stretch: 125%;
+    letter-spacing: -0.028em;
+    line-height: 1.02;
+    text-wrap: balance;
+}
+
+p {
+    max-width: 62ch;
+    text-wrap: pretty;
+}
+
+code,
+pre {
+    font-family: var(--mono);
+    font-variant-ligatures: none;
+}
+
+kbd {
+    display: inline-block;
+    padding: 0.08em 0.42em 0.1em;
+    border-radius: 0.28em;
+    background: #262b34;
+    box-shadow: inset 0 1px 0 #4a5262, 0 2px 0 #0c0e12;
+    font: 600 0.8em/1.45 "Archivo", sans-serif;
+    font-stretch: 108%;
+    white-space: nowrap;
+}
+
+.skip {
+    position: absolute;
+    left: 12px;
+    top: -80px;
+    z-index: 20;
+    padding: 10px 16px;
+    background: var(--text);
+    color: var(--ink);
+}
+
+.skip:focus {
+    top: 12px;
+}
