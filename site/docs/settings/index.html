@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Settings - rappel</title>
+<meta name="description" content="Every setting of config.kdl, with its default.">
+<meta name="theme-color" content="#06080c">
+<link rel="canonical" href="https://r-bk.github.io/rappel/docs/settings/">
+<link rel="icon" href="../../icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../base.css">
+<link rel="stylesheet" href="../docs.css">
+<script type="module" src="../docs.js"></script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to the text</a>
+<header class="bar">
+<a class="mark" href="../../"><img src="../../icon.svg" alt="" width="26" height="26">rappel</a>
+<a href="../">Documentation</a>
+<a href="https://github.com/r-bk/rappel">GitHub</a>
+</header>
+<div class="page">
+<nav class="side" aria-label="Documentation">
+<ul>
+<li><a href="../install/">Install</a></li>
+<li><a href="../first-steps/">First steps</a></li>
+<li><a href="../settings/" aria-current="page">Settings</a>
+<ul>
+<li><a href="#appearance">Look</a></li>
+<li><a href="#behaviour">Behaviour</a></li>
+<li><a href="#notifications">Notifications</a></li>
+<li><a href="#shell">Shell and keyboard</a></li>
+<li><a href="#drawing">Drawing and log</a></li>
+<li><a href="#system-monitor">System monitor</a></li>
+<li><a href="#keys">Keys</a></li>
+</ul>
+</li>
+<li><a href="../shortcuts/">Shortcuts and commands</a></li>
+<li><a href="../themes/">Themes and fonts</a></li>
+<li><a href="../terminal/">Working in the terminal</a></li>
+<li><a href="../monitor/">System monitor and Claude Code</a></li>
+</ul>
+</nav>
+<main id="content">
+<h1>Settings</h1>
+<p class="about">Every setting of config.kdl, with its default.</p>
+<p>Settings live in <code>~/.config/rappel/config.kdl</code>. The file needs only what you change, and rappel applies it when you save it. <code>rappel config defaults</code> prints everything below as one file, for the version that you have.</p>
+<p>A group takes its settings in braces, or on its own line:</p>
+<pre><code>appearance {
+    placement width="100%" height="50%"
+    opacity 0.9
+}</code></pre>
+<h2 id="appearance">Look</h2>
+<p>These go into the <code>appearance</code> group.</p>
+<h3 id="placement">Place</h3>
+<p>These go into <code>placement</code>, inside <code>appearance</code>.</p>
+<section class="setting" id="edge">
+<h4><a href="#edge"><code>edge "top"</code></a></h4>
+<p>The edge of the screen that rappel comes from: <code>"top"</code> or <code>"bottom"</code>.</p>
+</section>
+<section class="setting" id="monitor">
+<h4><a href="#monitor"><code>monitor "auto"</code></a></h4>
+<p><code>"auto"</code> leaves the monitor to the desktop. GNOME takes the one under the pointer. The name of an output, such as <code>"DP-1"</code>, keeps rappel there.</p>
+</section>
+<section class="setting" id="width">
+<h4><a href="#width"><code>width "80%"</code></a></h4>
+<p>The width, from 1% to 100% of the screen without its panels.</p>
+</section>
+<section class="setting" id="height">
+<h4><a href="#height"><code>height "80%"</code></a></h4>
+<p>The height, in the same way.</p>
+</section>
+<section class="setting" id="align">
+<h4><a href="#align"><code>align "center"</code></a></h4>
+<p>The place along the edge: <code>"left"</code>, <code>"center"</code> or <code>"right"</code>.</p>
+</section>
+<section class="setting" id="gap">
+<h4><a href="#gap"><code>gap 0</code></a></h4>
+<p>The distance from the edge in pixels, before scaling, from 0 to 65535.</p>
+</section>
+<h3 id="colors">Colors and font</h3>
+<p><a href="../themes/">Themes and fonts</a> shows how to use these.</p>
+<section class="setting" id="opacity">
+<h4><a href="#opacity"><code>opacity 1.0</code></a></h4>
+<p>How opaque the background is, from 0 to 1. Text stays opaque.</p>
+</section>
+<section class="setting" id="blur">
+<h4><a href="#blur"><code>blur #false</code></a></h4>
+<p><code>#true</code> blurs what shows through the background, where the desktop offers that.</p>
+</section>
+<section class="setting" id="color-scheme">
+<h4><a href="#color-scheme"><code>color-scheme "system"</code></a></h4>
+<p><code>"system"</code> follows the dark or light style of the desktop. <code>"light"</code> and <code>"dark"</code> keep one.</p>
+</section>
+<section class="setting" id="theme">
+<h4><a href="#theme"><code>theme light="gnome-light" dark="gnome-dark"</code></a></h4>
+<p>The theme for each style, or one for both, as in <code>theme "nord"</code>. <code>rappel config themes</code> lists the names.</p>
+</section>
+<section class="setting" id="themes">
+<h4><a href="#themes"><code>themes</code></a> <small>none by default</small></h4>
+<p>Your own <a href="../themes/#own">themes</a>, each with its name.</p>
+</section>
+<section class="setting" id="font">
+<h4><a href="#font"><code>family "Ubuntu Sans Mono"</code></a> <small>an example, not set by default</small></h4>
+<p>Inside <code>font</code>: the font of the terminal. Without it rappel takes the monospace font of the desktop.</p>
+</section>
+<section class="setting" id="font-size">
+<h4><a href="#font-size"><code>size 13</code></a> <small>an example, not set by default</small></h4>
+<p>Inside <code>font</code>: its size in points, from 1 to 200.</p>
+</section>
+<h2 id="behaviour">Behaviour</h2>
+<section class="setting" id="hide-on-focus-loss">
+<h4><a href="#hide-on-focus-loss"><code>hide-on-focus-loss #false</code></a></h4>
+<p><code>#true</code> hides rappel when another window takes the focus.</p>
+</section>
+<section class="setting" id="confirm-close">
+<h4><a href="#confirm-close"><code>confirm-close #true</code></a></h4>
+<p>rappel asks before it closes a pane or a tab in which a program runs, and before it quits or restarts with one.</p>
+</section>
+<section class="setting" id="restore-tabs">
+<h4><a href="#restore-tabs"><code>restore-tabs #true</code></a></h4>
+<p>Your tabs come back when rappel starts again, with their names, panes and directories. The next three settings need it.</p>
+</section>
+<section class="setting" id="resume-claude-sessions-on-start">
+<h4><a href="#resume-claude-sessions-on-start"><code>resume-claude-sessions-on-start #false</code></a></h4>
+<p><code>#true</code> also brings back the Claude Code session of each restored pane. <a href="../monitor/#resume">How that works</a>.</p>
+</section>
+<section class="setting" id="resume-claude-sessions-prompt">
+<h4><a href="#resume-claude-sessions-prompt"><code>resume-claude-sessions-prompt "continue"</code></a> <small>an example, not set by default</small></h4>
+<p>A first prompt for each Claude Code session that comes back. There is none by default.</p>
+</section>
+<section class="setting" id="resume-programs-on-start">
+<h4><a href="#resume-programs-on-start"><code>resume-programs-on-start #false</code></a></h4>
+<p><code>#true</code> lets programs that support the <a href="https://www.superlogical.com/rex/docs/build/program-resume">Program Resume Protocol</a>, such as Copilot CLI, tell rappel how to bring them back, and runs that in the restored panes without asking. Any program in a tab can use it, one in a sandbox too, and its command then runs outside the sandbox.</p>
+</section>
+<h2 id="notifications">Notifications</h2>
+<p>A program in a tab that you are looking at posts none of these.</p>
+<section class="setting" id="notify-on-bell">
+<h4><a href="#notify-on-bell"><code>notify-on-bell #true</code></a></h4>
+<p>A tab rings the bell while rappel is hidden.</p>
+</section>
+<section class="setting" id="notify-on-status-blocked">
+<h4><a href="#notify-on-status-blocked"><code>notify-on-status-blocked #true</code></a></h4>
+<p>A program that <a href="../monitor/#tabs">reports its status</a>, such as Claude Code, waits for you.</p>
+</section>
+<section class="setting" id="notify-on-status-done">
+<h4><a href="#notify-on-status-done"><code>notify-on-status-done #true</code></a></h4>
+<p>Such a program is done.</p>
+</section>
+<section class="setting" id="notify-on-status-error">
+<h4><a href="#notify-on-status-error"><code>notify-on-status-error #true</code></a></h4>
+<p>Such a program failed.</p>
+</section>
+<section class="setting" id="notify-on-command-done">
+<h4><a href="#notify-on-command-done"><code>notify-on-command-done #false</code></a></h4>
+<p>A number of seconds, from 1 to 86400, such as <code>10.0</code>: a command that ran at least that long has ended. It needs the <a href="../terminal/#shell-integration">marks of the shell</a>.</p>
+</section>
+<h2 id="shell">Shell and keyboard</h2>
+<section class="setting" id="mark-claude-tabs">
+<h4><a href="#mark-claude-tabs"><code>mark-claude-tabs #true</code></a></h4>
+<p>Each tab that runs Claude Code shows a sparkle.</p>
+</section>
+<section class="setting" id="shell-integration">
+<h4><a href="#shell-integration"><code>shell-integration #true</code></a></h4>
+<p>rappel loads its <a href="../terminal/#shell-integration">integration</a> into bash and zsh, after your own startup files.</p>
+</section>
+<section class="setting" id="term">
+<h4><a href="#term"><code>term "auto"</code></a></h4>
+<p>The <code>TERM</code> of new tabs. <code>"auto"</code> gives <code>xterm-rappel</code> when its <a href="../terminal/#term">entry</a> is installed for the system, and <code>xterm-256color</code> otherwise. The name of a terminfo entry sets that one.</p>
+</section>
+<section class="setting" id="input-method">
+<h4><a href="#input-method"><code>input-method "auto"</code></a></h4>
+<p>Text from an input method, such as IBus. <code>"auto"</code> takes it when the desktop has one set, <code>#true</code> always and <code>#false</code> never.</p>
+</section>
+<h2 id="drawing">Drawing and log</h2>
+<section class="setting" id="damage-regions">
+<h4><a href="#damage-regions"><code>damage-regions #true</code></a></h4>
+<p>rappel tells GNOME Shell which parts changed, which saves GPU time. Set <code>#false</code> if old pixels stay on the screen.</p>
+</section>
+<section class="setting" id="log-level">
+<h4><a href="#log-level"><code>log-level "warn"</code></a></h4>
+<p>What goes to the <a href="../first-steps/#problems">log</a>: <code>"off"</code>, <code>"error"</code>, <code>"warn"</code>, <code>"info"</code>, <code>"debug"</code>, <code>"trace"</code>, or a filter such as <code>"warn,rappel_render=debug"</code>.</p>
+</section>
+<h2 id="system-monitor">System monitor</h2>
+<p>These go into the <code>system-monitor</code> group. <a href="../monitor/">What the cards show</a>.</p>
+<section class="setting" id="enabled">
+<h4><a href="#enabled"><code>enabled #false</code></a></h4>
+<p><code>#true</code> turns the panel on. Until then rappel collects nothing for it.</p>
+</section>
+<section class="setting" id="show">
+<h4><a href="#show"><code>show #true</code></a></h4>
+<p>The panel shows when rappel starts. <code>#false</code> waits for <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>M</kbd>.</p>
+</section>
+<section class="setting" id="cards">
+<h4><a href="#cards"><code>cards "cpu" "memory" "network" "disk" "top"</code></a></h4>
+<p>The cards and their order. <code>"claude-usage"</code> and <code>"claude-sessions"</code> are the other two.</p>
+</section>
+<section class="setting" id="per-core">
+<h4><a href="#per-core"><code>per-core #false</code></a></h4>
+<p><code>#true</code> adds the load of each core under the CPU graph.</p>
+</section>
+<section class="setting" id="interval">
+<h4><a href="#interval"><code>interval 1.0</code></a></h4>
+<p>The seconds between two readings, from 0.25 to 60.</p>
+</section>
+<section class="setting" id="history">
+<h4><a href="#history"><code>history 60</code></a></h4>
+<p>How many readings a graph of the <code>glow</code> and <code>fill</code> looks spans, from 10 to 600. A <code>led</code> graph fills its card.</p>
+</section>
+<section class="setting" id="sample-while-hidden">
+<h4><a href="#sample-while-hidden"><code>sample-while-hidden #false</code></a></h4>
+<p><code>#true</code> keeps reading while the panel or rappel is hidden, so that the graphs have no gap.</p>
+</section>
+<section class="setting" id="compact">
+<h4><a href="#compact"><code>compact #false</code></a></h4>
+<p><code>#true</code> halves the height, with one line per card.</p>
+</section>
+<section class="setting" id="system-monitor-theme">
+<h4><a href="#system-monitor-theme"><code>theme "glow"</code></a></h4>
+<p>The look of the cards: <code>"glow"</code>, <code>"led"</code> or <code>"fill"</code>.</p>
+</section>
+<section class="setting" id="warning">
+<h4><a href="#warning"><code>warning 70</code></a></h4>
+<p>The percentage, from 1 to 100, above which a value turns amber: CPU, a core, used memory, the load per CPU, or a usage limit of Claude Code.</p>
+</section>
+<section class="setting" id="critical">
+<h4><a href="#critical"><code>critical 90</code></a></h4>
+<p>The percentage above which it turns red. It has to be above <code>warning</code>.</p>
+</section>
+<section class="setting" id="side">
+<h4><a href="#side"><code>side "auto"</code></a></h4>
+<p>Where the panel sits: <code>"top"</code>, <code>"bottom"</code>, <code>"left"</code> or <code>"right"</code> of the terminal. <code>"auto"</code> takes the edge that rappel comes from, and the top of a window.</p>
+</section>
+<h2 id="keys">Keys</h2>
+<p>The <code>keys</code> group holds the shortcuts. <a href="../shortcuts/#change">Shortcuts</a> lists them and shows how to change them.</p>
+<nav class="turn" aria-label="Pages before and after">
+<a rel="prev" href="../first-steps/"><span>Before</span>First steps</a>
+<a rel="next" href="../shortcuts/"><span>Next</span>Shortcuts and commands</a>
+</nav>
+</main>
+</div>
+</body>
+</html>

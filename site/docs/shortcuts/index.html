@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Shortcuts and commands - rappel</title>
+<meta name="description" content="Every key, the mouse, and what rappel does on the command line.">
+<meta name="theme-color" content="#06080c">
+<link rel="canonical" href="https://r-bk.github.io/rappel/docs/shortcuts/">
+<link rel="icon" href="../../icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../base.css">
+<link rel="stylesheet" href="../docs.css">
+<script type="module" src="../docs.js"></script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to the text</a>
+<header class="bar">
+<a class="mark" href="../../"><img src="../../icon.svg" alt="" width="26" height="26">rappel</a>
+<a href="../">Documentation</a>
+<a href="https://github.com/r-bk/rappel">GitHub</a>
+</header>
+<div class="page">
+<nav class="side" aria-label="Documentation">
+<ul>
+<li><a href="../install/">Install</a></li>
+<li><a href="../first-steps/">First steps</a></li>
+<li><a href="../settings/">Settings</a></li>
+<li><a href="../shortcuts/" aria-current="page">Shortcuts and commands</a>
+<ul>
+<li><a href="#tabs">Tabs</a></li>
+<li><a href="#panes">Panes</a></li>
+<li><a href="#copy">Copy, paste and find</a></li>
+<li><a href="#scroll">Scroll</a></li>
+<li><a href="#system-monitor">System monitor</a></li>
+<li><a href="#mouse">Mouse</a></li>
+<li><a href="#change">Change the keys</a></li>
+<li><a href="#commands">Commands</a></li>
+</ul>
+</li>
+<li><a href="../themes/">Themes and fonts</a></li>
+<li><a href="../terminal/">Working in the terminal</a></li>
+<li><a href="../monitor/">System monitor and Claude Code</a></li>
+</ul>
+</nav>
+<main id="content">
+<h1>Shortcuts and commands</h1>
+<p class="about">Every key, the mouse, and what rappel does on the command line.</p>
+<p>These are the defaults. The name of the action is what <a href="#change">your settings</a> take.</p>
+<h2 id="tabs">Tabs</h2>
+<div class="table"><table class="keys">
+<tbody>
+<tr><td><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>T</kbd></td><td><code>new-tab</code></td><td>open a tab</td></tr>
+<tr><td><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>W</kbd></td><td><code>close-tab</code></td><td>close the tab</td></tr>
+<tr><td><kbd>Ctrl</kbd> <kbd>Page_Up</kbd></td><td><code>previous-tab</code></td><td>go to the previous tab</td></tr>
+<tr><td><kbd>Ctrl</kbd> <kbd>Page_Down</kbd></td><td><code>next-tab</code></td><td>go to the next tab</td></tr>
+<tr><td><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Page_Up</kbd></td><td><code>move-tab-left</code></td><td>move the tab to the left</td></tr>
+<tr><td><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Page_Down</kbd></td><td><code>move-tab-right</code></td><td>move the tab to the right</td></tr>
+<tr><td><kbd>Alt</kbd> <kbd>1</kbd></td><td><code>switch-tab 1</code></td><td>go to the first tab, and so on to <kbd>Alt</kbd> <kbd>9</kbd></td></tr>
+<tr><td><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>O</kbd></td><td><code>tab-list</code></td><td>list the tabs, to find one by its name</td></tr>
+<tr><td><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>R</kbd></td><td><code>rename-tab</code></td><td>rename the tab</td></tr>
+<tr><td><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>A</kbd></td><td><code>next-tab-that-needs-you</code></td><td>go to the next tab that needs you, the most urgent first</td></tr>
+</tbody></table></div>
+<h2 id="panes">Panes</h2>
+<div class="table"><table class="keys">
+<tbody>
+<tr><td><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>E</kbd></td><td><code>split-right</code></td><td>split, with the new pane to the right</td></tr>
+<tr><td><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>D</kbd></td><td><code>split-down</code></td><td>split, with the new pane below</td></tr>
+<tr><td><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>X</kbd></td><td><code>close-pane</code></td><td>close the pane</td></tr>
+<tr><td><kbd>Ctrl</kbd> <kbd>Super</kbd> <kbd>Left</kbd></td><td><code>focus-pane-left</code></td><td>go to the pane on the left</td></tr>
+<tr><td><kbd>Ctrl</kbd> <kbd>Super</kbd> <kbd>Right</kbd></td><td><code>focus-pane-right</code></td><td>go to the pane on the right</td></tr>
+<tr><td><kbd>Ctrl</kbd> <kbd>Super</kbd> <kbd>Up</kbd></td><td><code>focus-pane-up</code></td><td>go to the pane above</td></tr>
+<tr><td><kbd>Ctrl</kbd> <kbd>Super</kbd> <kbd>Down</kbd></td><td><code>focus-pane-down</code></td><td>go to the pane below</td></tr>
+</tbody></table></div>
+<h2 id="copy">Copy, paste and find</h2>
+<div class="table"><table class="keys">
+<tbody>
+<tr><td><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>C</kbd></td><td><code>copy</code></td><td>copy the selected text</td></tr>
+<tr><td><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>V</kbd></td><td><code>paste</code></td><td>paste the clipboard</td></tr>
+<tr><td><kbd>Shift</kbd> <kbd>Insert</kbd></td><td><code>paste-selection</code></td><td>paste the text that you selected last with the mouse, in any app</td></tr>
+<tr><td><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>L</kbd></td><td><code>copy-last-output</code></td><td>copy the output of the last command</td></tr>
+<tr><td><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>P</kbd></td><td><code>pick</code></td><td><a href="../terminal/#quick-pick">quick pick</a></td></tr>
+<tr><td><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>S</kbd></td><td><code>copy-mode</code></td><td><a href="../terminal/#copy-mode">copy mode</a></td></tr>
+<tr><td><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>F</kbd></td><td><code>search</code></td><td><a href="../terminal/#search">search</a></td></tr>
+</tbody></table></div>
+<h2 id="scroll">Scroll</h2>
+<div class="table"><table class="keys">
+<tbody>
+<tr><td><kbd>Shift</kbd> <kbd>Page_Up</kbd></td><td><code>scroll-page-up</code></td><td>a page up</td></tr>
+<tr><td><kbd>Shift</kbd> <kbd>Page_Down</kbd></td><td><code>scroll-page-down</code></td><td>a page down</td></tr>
+<tr><td><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Up</kbd></td><td><code>scroll-line-up</code></td><td>a line up</td></tr>
+<tr><td><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Down</kbd></td><td><code>scroll-line-down</code></td><td>a line down</td></tr>
+<tr><td><kbd>Shift</kbd> <kbd>Home</kbd></td><td><code>scroll-to-top</code></td><td>to the oldest line</td></tr>
+<tr><td><kbd>Shift</kbd> <kbd>End</kbd></td><td><code>scroll-to-bottom</code></td><td>to the newest line</td></tr>
+<tr><td><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Left</kbd></td><td><code>scroll-to-previous-prompt</code></td><td>to the previous prompt</td></tr>
+<tr><td><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Right</kbd></td><td><code>scroll-to-next-prompt</code></td><td>to the next prompt</td></tr>
+</tbody></table></div>
+<h2 id="system-monitor">System monitor</h2>
+<div class="table"><table class="keys">
+<tbody>
+<tr><td><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>M</kbd></td><td><code>toggle-system-monitor</code></td><td>show or hide the panel, once it is <a href="../monitor/#turn-on">turned on</a></td></tr>
+</tbody></table></div>
+<p>On the alternate screen of a full-screen program, such as less or vim, the keys that scroll go to the program.</p>
+<h2 id="mouse">Mouse</h2>
+<div class="table"><table>
+<tbody>
+<tr><td>click a link with <kbd>Ctrl</kbd> held</td><td>open it</td></tr>
+<tr><td>double or triple click</td><td>select a word or a line</td></tr>
+<tr><td>middle click</td><td>paste the text that you selected last</td></tr>
+<tr><td>hold <kbd>Shift</kbd> and select</td><td>select text in a program that takes the mouse, such as vim</td></tr>
+<tr><td>right click a tab</td><td>a menu with New Tab, Rename and Close</td></tr>
+</tbody></table></div>
+<h2 id="change">Change the keys</h2>
+<p>The <code>keys</code> group binds a key to an action, and <code>unbind</code> gives a key back to the programs in the terminal:</p>
+<pre><code>keys {
+    bind "Ctrl+Shift+N" { new-tab }
+    bind "Alt+0" { switch-tab 10 }
+    unbind "Ctrl+Shift+S"
+}</code></pre>
+<ul>
+<li>A key takes any of <code>Ctrl</code>, <code>Shift</code>, <code>Alt</code> and <code>Super</code> before its name. Keys without a letter have the names of <a href="https://github.com/xkbcommon/libxkbcommon/blob/master/include/xkbcommon/xkbcommon-keysyms.h">xkbcommon</a> without <code>XKB_KEY_</code>, such as <code>F5</code>, <code>Page_Up</code> or <code>minus</code>.</li>
+<li>An action can have several keys. <code>bind</code> adds one and leaves the default in place.</li>
+<li><code>unbind "all"</code> takes every default away.</li>
+<li>The hotkey that shows rappel is not here, since it <a href="../first-steps/#hotkey">belongs to your desktop</a>.</li>
+</ul>
+<h2 id="commands">Commands</h2>
+<p>Add <code>--help</code> to any of them for its options.</p>
+<div class="table"><table class="commands">
+<tbody>
+<tr><td><code>rappel show</code></td><td>show the drop-down terminal</td></tr>
+<tr><td><code>rappel toggle</code></td><td>show or hide it</td></tr>
+<tr><td><code>rappel quit</code></td><td>quit rappel</td></tr>
+<tr><td><code>rappel restart</code></td><td>start rappel again, with its tabs</td></tr>
+<tr><td><code>rappel run</code></td><td>what starts at login; <code>--window</code> opens a normal window, and <code>--config</code> takes another settings file</td></tr>
+<tr><td><code>rappel config defaults</code></td><td>print every setting with its default</td></tr>
+<tr><td><code>rappel config themes</code></td><td>list the themes</td></tr>
+<tr><td><code>rappel config theme</code></td><td>print the colors of the theme that you name</td></tr>
+<tr><td><code>rappel claude</code></td><td>print what the next command adds</td></tr>
+<tr><td><code>rappel claude install</code></td><td>let Claude Code <a href="../monitor/#cards-claude">report to rappel</a></td></tr>
+<tr><td><code>rappel claude uninstall</code></td><td>undo that</td></tr>
+<tr><td><code>rappel claude report</code></td><td>what Claude Code runs to report</td></tr>
+<tr><td><code>rappel completions</code></td><td>print the completions of a shell, such as <code>zsh</code></td></tr>
+<tr><td><code>rappel shell-integration</code></td><td>print the <a href="../terminal/#shell-integration">integration</a> of <code>bash</code> or <code>zsh</code></td></tr>
+<tr><td><code>rappel terminfo</code></td><td>print the terminfo entry of rappel</td></tr>
+<tr><td><code>rappel terminfo install</code></td><td>install that entry for <a href="../terminal/#term">programs that look it up</a></td></tr>
+<tr><td><code>rappel info</code></td><td>print the version, the commit and the build time</td></tr>
+<tr><td><code>rappel version</code></td><td>print the version alone</td></tr>
+<tr><td><code>rappel install</code></td><td>install this rappel; the <a href="../install/">install script</a> runs it</td></tr>
+<tr><td><code>rappel uninstall</code></td><td><a href="../install/#uninstall">remove rappel</a></td></tr>
+</tbody></table></div>
+<p>The install sets up the completions of bash or fish, whichever shell you run it from. For zsh, run this once, and put <code>fpath=(~/.zfunc $fpath)</code> before <code>compinit</code> in <code>~/.zshrc</code>:</p>
+<pre><code>mkdir -p ~/.zfunc
+rappel completions zsh &gt; ~/.zfunc/_rappel</code></pre>
+<nav class="turn" aria-label="Pages before and after">
+<a rel="prev" href="../settings/"><span>Before</span>Settings</a>
+<a rel="next" href="../themes/"><span>Next</span>Themes and fonts</a>
+</nav>
+</main>
+</div>
+</body>
+</html>

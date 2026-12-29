@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Install - rappel</title>
+<meta name="description" content="What rappel needs, how to install and update it, and how to remove it.">
+<meta name="theme-color" content="#06080c">
+<link rel="canonical" href="https://r-bk.github.io/rappel/docs/install/">
+<link rel="icon" href="../../icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../base.css">
+<link rel="stylesheet" href="../docs.css">
+<script type="module" src="../docs.js"></script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to the text</a>
+<header class="bar">
+<a class="mark" href="../../"><img src="../../icon.svg" alt="" width="26" height="26">rappel</a>
+<a href="../">Documentation</a>
+<a href="https://github.com/r-bk/rappel">GitHub</a>
+</header>
+<div class="page">
+<nav class="side" aria-label="Documentation">
+<ul>
+<li><a href="../install/" aria-current="page">Install</a>
+<ul>
+<li><a href="#what-it-needs">What it needs</a></li>
+<li><a href="#install">Install rappel</a></li>
+<li><a href="#update">Update</a></li>
+<li><a href="#unattended">Install over ssh or from a script</a></li>
+<li><a href="#check">Check where a release comes from</a></li>
+<li><a href="#uninstall">Uninstall</a></li>
+</ul>
+</li>
+<li><a href="../first-steps/">First steps</a></li>
+<li><a href="../settings/">Settings</a></li>
+<li><a href="../shortcuts/">Shortcuts and commands</a></li>
+<li><a href="../themes/">Themes and fonts</a></li>
+<li><a href="../terminal/">Working in the terminal</a></li>
+<li><a href="../monitor/">System monitor and Claude Code</a></li>
+</ul>
+</nav>
+<main id="content">
+<h1>Install</h1>
+<p class="about">What rappel needs, how to install and update it, and how to remove it.</p>
+<h2 id="what-it-needs">What it needs</h2>
+<ul>
+<li>GNOME Shell 50 or newer, KDE Plasma 6.6 or newer, or Budgie 10.10 or newer, on Wayland. Ubuntu, Kubuntu and Ubuntu Budgie 26.04 and Fedora 45 have that.</li>
+<li>An x86_64 machine with a Vulkan driver, such as Mesa's.</li>
+</ul>
+<h2 id="install">Install rappel</h2>
+<p>Run this in a terminal of the session where you will use rappel, as yourself and without <code>sudo</code>:</p>
+<pre><code>curl -fsSL https://github.com/r-bk/rappel/releases/latest/download/install.sh | sh</code></pre>
+<p>Ubuntu's desktop comes without curl, so there use wget:</p>
+<pre><code>wget -nv -O- https://github.com/r-bk/rappel/releases/latest/download/install.sh | sh</code></pre>
+<p>The script downloads the latest release, compares it with its checksums and runs <code>rappel install</code>. That first checks that your system and your session suit rappel, and writes nothing if they do not. When a library or the Vulkan driver is missing, it prints the command that adds it on Ubuntu and on Fedora.</p>
+<p>Then rappel starts, and starts again at each login. GNOME and Plasma ask you once to confirm the hotkey, <kbd>F12</kbd>. Budgie does not ask: there the install adds <kbd>F12</kbd> to your keyboard shortcuts, unless the key has another use.</p>
+<h3 id="what-it-writes">What it writes</h3>
+<div class="table"><table>
+<thead><tr><th>Path</th><th>What</th></tr></thead>
+<tbody>
+<tr><td><code>~/.local/bin/rappel</code></td><td>the program</td></tr>
+<tr><td><code>~/.local/share</code></td><td>its entry in the app grid, the unit that starts it, its icons and licenses, and the completions of bash or fish when you install from that shell</td></tr>
+<tr><td><code>~/.config/rappel</code></td><td>an empty directory for <a href="../settings/">your settings</a></td></tr>
+<tr><td><code>~/.config/autostart</code></td><td>on Budgie alone, the entry that starts rappel at the login</td></tr>
+</tbody></table></div>
+<p>If your shell does not find <code>rappel</code> right after the install, log out and in once. Ubuntu adds <code>~/.local/bin</code> to the <code>PATH</code> at the login after it was made. Elsewhere, add it in the startup file of your shell.</p>
+<h2 id="update">Update</h2>
+<p>Run the same command again. It keeps your settings and tabs. Until you run <code>rappel restart</code>, the old version keeps running.</p>
+<p>To install a given version, put <code>download/</code> and the version in place of <code>latest/download</code>. An older version than yours needs <code>--allow-downgrade</code>:</p>
+<pre><code>wget -nv -O- https://github.com/r-bk/rappel/releases/download/0.26.0/install.sh | sh -s -- --allow-downgrade</code></pre>
+<h2 id="unattended">Install over ssh or from a script</h2>
+<p>Outside the session where you will use rappel, the install needs <code>--unattended</code>. rappel then starts at the next login, if it cannot start at once:</p>
+<pre><code>wget -nv -O- https://github.com/r-bk/rappel/releases/latest/download/install.sh | sh -s -- --unattended</code></pre>
+<p>On a system with more than one desktop that suits rappel, name yours with <code>--desktop gnome</code>, <code>--desktop plasma</code> or <code>--desktop budgie</code>, after <code>--unattended</code>.</p>
+<h2 id="check">Check where a release comes from</h2>
+<p>Each release comes with a signed statement that rappel's release workflow built it. With <code>--verify-attestation</code> the script checks that before it installs:</p>
+<pre><code>wget -nv -O- https://github.com/r-bk/rappel/releases/latest/download/install.sh | sh -s -- --verify-attestation</code></pre>
+<p>This needs <a href="https://github.com/cli/cli/blob/trunk/docs/install_linux.md"><code>gh</code></a>, the command line of GitHub, 2.68.0 or newer and logged in. The one that Ubuntu 26.04 packages is older.</p>
+<p>To check the rappel that is installed, name its version, which <code>rappel version</code> prints:</p>
+<pre><code>gh attestation verify ~/.local/bin/rappel -R r-bk/rappel \
+  --signer-workflow r-bk/rappel/.github/workflows/release.yml \
+  --source-ref refs/tags/0.27.0</code></pre>
+<h2 id="uninstall">Uninstall</h2>
+<pre><code>rappel uninstall</code></pre>
+<p>This removes what the install wrote, and what rappel added to the settings of Claude Code. A running rappel keeps running until you quit it. Your settings and your saved tabs stay.</p>
+<ul>
+<li><code>rappel uninstall --dry-run</code> prints what would go, and changes nothing.</li>
+<li><code>rappel uninstall --purge</code> removes your settings and saved tabs too. Run <code>rappel quit</code> first, since a running rappel may save its tabs again.</li>
+</ul>
+<nav class="turn" aria-label="Pages before and after">
+<a rel="next" href="../first-steps/"><span>Next</span>First steps</a>
+</nav>
+</main>
+</div>
+</body>
+</html>

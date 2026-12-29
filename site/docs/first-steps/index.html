@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'">
+<title>First steps - rappel</title>
+<meta name="description" content="The hotkey, tabs and panes, and the file with your settings.">
+<meta name="theme-color" content="#06080c">
+<link rel="canonical" href="https://r-bk.github.io/rappel/docs/first-steps/">
+<link rel="icon" href="../../icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../base.css">
+<link rel="stylesheet" href="../docs.css">
+<script type="module" src="../docs.js"></script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to the text</a>
+<header class="bar">
+<a class="mark" href="../../"><img src="../../icon.svg" alt="" width="26" height="26">rappel</a>
+<a href="../">Documentation</a>
+<a href="https://github.com/r-bk/rappel">GitHub</a>
+</header>
+<div class="page">
+<nav class="side" aria-label="Documentation">
+<ul>
+<li><a href="../install/">Install</a></li>
+<li><a href="../first-steps/" aria-current="page">First steps</a>
+<ul>
+<li><a href="#show">Show and hide it</a></li>
+<li><a href="#tabs">Tabs</a></li>
+<li><a href="#panes">Panes</a></li>
+<li><a href="#restart">Closing and coming back</a></li>
+<li><a href="#settings">Your settings</a></li>
+</ul>
+</li>
+<li><a href="../settings/">Settings</a></li>
+<li><a href="../shortcuts/">Shortcuts and commands</a></li>
+<li><a href="../themes/">Themes and fonts</a></li>
+<li><a href="../terminal/">Working in the terminal</a></li>
+<li><a href="../monitor/">System monitor and Claude Code</a></li>
+</ul>
+</nav>
+<main id="content">
+<h1>First steps</h1>
+<p class="about">The hotkey, tabs and panes, and the file with your settings.</p>
+<h2 id="show">Show and hide it</h2>
+<p>Press <kbd>F12</kbd>. rappel drops from the top of the screen, and the same key hides it again. It keeps running while it is hidden, with everything in it.</p>
+<ul>
+<li>On Plasma and on Ubuntu, an icon in the bar of the desktop has a menu that shows, hides and quits rappel. A click on the icon does what the hotkey does, on Ubuntu a double click.</li>
+<li><code>rappel toggle</code> does what the hotkey does. Bind it to a shortcut of your desktop when you want a second key.</li>
+<li><code>rappel run --window</code> opens a normal window beside the drop-down terminal.</li>
+</ul>
+<p>rappel stays open when you click on another window. On GNOME that window can then cover it, and on Plasma and Budgie rappel stays above. To hide it instead, set <a href="../settings/#hide-on-focus-loss"><code>hide-on-focus-loss</code></a>.</p>
+<h3 id="hotkey">Change the hotkey</h3>
+<p>The key belongs to your desktop, so you change it in the settings of the desktop and not in those of rappel:</p>
+<div class="table"><table>
+<thead><tr><th>Desktop</th><th>Where</th></tr></thead>
+<tbody>
+<tr><td>GNOME</td><td>Settings, under Apps, rappel, Global Shortcuts</td></tr>
+<tr><td>KDE Plasma</td><td>the shortcuts in System Settings, under rappel</td></tr>
+<tr><td>Budgie</td><td>the keyboard settings, under the custom shortcut <code>rappel</code></td></tr>
+</tbody></table></div>
+<p>If you refused the hotkey on Plasma, give it a key there and run <code>rappel restart</code>.</p>
+<h2 id="tabs">Tabs</h2>
+<div class="table"><table>
+<thead><tr><th>To</th><th>Key</th><th>Mouse</th></tr></thead>
+<tbody>
+<tr><td>open a tab</td><td><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>T</kbd></td><td>the <code>+</code> after the last tab</td></tr>
+<tr><td>switch to a tab</td><td><kbd>Alt</kbd> <kbd>1</kbd> to <kbd>Alt</kbd> <kbd>9</kbd></td><td>click it, or scroll over the bar</td></tr>
+<tr><td>go to the previous or next one</td><td><kbd>Ctrl</kbd> <kbd>Page_Up</kbd> and <kbd>Ctrl</kbd> <kbd>Page_Down</kbd></td><td></td></tr>
+<tr><td>find a tab by its name</td><td><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>O</kbd></td><td>the button at the end of the bar</td></tr>
+<tr><td>rename it</td><td><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>R</kbd></td><td>double click it</td></tr>
+<tr><td>move it</td><td><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Page_Up</kbd> and <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Page_Down</kbd></td><td>drag it</td></tr>
+<tr><td>close it</td><td><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>W</kbd></td><td>middle click it</td></tr>
+</tbody></table></div>
+<p>A new tab opens in the directory of the current one. A tab shows the title that its program sets, until you give it a name. An empty name brings the title back.</p>
+<h2 id="panes">Panes</h2>
+<p>Split a tab to see several terminals at once. <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>E</kbd> puts a new one to the right, and <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>D</kbd> below. <kbd>Ctrl</kbd> <kbd>Super</kbd> with an arrow goes to the pane on that side, and so does a click. Drag the line between two panes to resize them. <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>X</kbd> closes the pane.</p>
+<h2 id="restart">Closing and coming back</h2>
+<p>A pane closes when its shell exits, and a tab with its last pane. When a program still runs, rappel asks before it closes the pane, the tab or itself.</p>
+<p>Your tabs come back when rappel starts again, with their names, panes and directories. The programs in them do not, unless you turn that on for <a href="../monitor/#resume">Claude Code</a> or <a href="../settings/#resume-programs-on-start">programs that support it</a>. <code>rappel restart</code> starts rappel again, for example after an update, and <code>rappel quit</code> ends it.</p>
+<h2 id="settings">Your settings</h2>
+<p>Settings go into <code>~/.config/rappel/config.kdl</code>, a text file in the <a href="https://kdl.dev/">KDL</a> format. The install makes the directory, and you make the file. It needs only what you want to change:</p>
+<pre><code>appearance {
+    opacity 0.9
+    placement {
+        height "60%"
+    }
+}
+hide-on-focus-loss #true</code></pre>
+<p>rappel applies the file as soon as you save it, so keep it open next to the terminal and try things. <a href="../settings/">Settings</a> explains each one.</p>
+<h3 id="problems">When a setting does nothing</h3>
+<p>rappel writes a warning with the line of each mistake to the log:</p>
+<pre><code>journalctl --user -u app-io.rbk.rappel.service</code></pre>
+<p>A misspelled setting keeps its default. A file that is not valid KDL changes nothing at all, and rappel stays as it was.</p>
+<p>To try another file without touching your own, open a window with it:</p>
+<pre><code>rappel run --window --config ~/try.kdl</code></pre>
+<nav class="turn" aria-label="Pages before and after">
+<a rel="prev" href="../install/"><span>Before</span>Install</a>
+<a rel="next" href="../settings/"><span>Next</span>Settings</a>
+</nav>
+</main>
+</div>
+</body>
+</html>

@@ -40,6 +40,7 @@
         <a href="#keys">Keys</a>
         <a href="#claude">Claude Code</a>
         <a href="#install">Install</a>
+        <a class="out" href="docs/">Docs</a>
         <a class="out" href="https://github.com/r-bk/rappel">GitHub</a>
     </nav>
     <div class="fall">
@@ -106,11 +107,11 @@
             <h2>54 themes, and room for yours</h2>
             <p>rappel follows the dark and light style of your desktop, with a theme for each. Save <code>config.kdl</code> and the colors change at once.</p>
             <div class="names" id="names"></div>
-            <p class="note"><code>rappel config themes</code> lists the names, and <code>rappel config theme nord</code> prints one to change and make your own.</p>
+            <p class="note"><code>rappel config themes</code> lists the names, and <code>rappel config theme nord</code> prints one to change and <a href="docs/themes/#own">make your own</a>.</p>
         </div>
         <div class="rack" id="keys">
             <h2>Every action has a key</h2>
-            <p>Point at one to find it. You can change them all.</p>
+            <p>Point at one to find it. You can <a href="docs/shortcuts/#change">change them all</a>, and there are <a href="docs/shortcuts/">more</a>.</p>
             <ul class="binds" id="binds">
                 <li><button type="button">show or hide rappel<span><kbd>F12</kbd></span></button></li>
                 <li><button type="button" data-action="pick">pick a path, link or hash<span><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>P</kbd></span></button></li>
@@ -132,7 +133,7 @@
 <section class="monitor" id="monitor">
     <div class="lead">
         <h2>The machine, above your prompt</h2>
-        <p>Cards for CPU, memory, disk, network and the busiest programs, as many as you like, drawn on the GPU like the text. Set <code>enabled #true</code> under <code>system-monitor</code> to turn it on. Until then rappel runs no thread for it.</p>
+        <p>Cards for CPU, memory, disk, network and the busiest programs, as many as you like, drawn on the GPU like the text. Set <code>enabled #true</code> under <code>system-monitor</code> to <a href="docs/monitor/">turn it on</a>. Until then rappel runs no thread for it.</p>
     </div>
     <figure><img src="img/glow.webp" width="4600" height="252" loading="lazy" alt="The system monitor with glowing lines"><figcaption>system-monitor { theme "glow"; }</figcaption></figure>
     <figure><img src="img/led.webp" width="4600" height="252" loading="lazy" alt="The system monitor with cells like a hardware meter"><figcaption>system-monitor { theme "led"; }</figcaption></figure>
@@ -142,7 +143,7 @@
 <section class="pick">
     <div class="lead">
         <h2>One letter copies it</h2>
-        <p>Quick pick puts a letter on every path, link and hash on the screen. Press the letter, and it is in your clipboard.</p>
+        <p>Quick pick puts a letter on every path, link and hash on the screen. Press the letter, and it is in your clipboard. <a href="docs/terminal/">More for the keyboard</a>.</p>
     </div>
     <img src="img/pick.webp" width="3340" height="1400" loading="lazy" alt="Quick pick in rappel: one letter marks each commit hash and file path on the screen">
 </section>
@@ -163,7 +164,7 @@
         </figure>
     </div>
     <div class="how">
-        <p><code>rappel claude install</code> tells Claude Code to report to rappel. Then name the cards in <code>config.kdl</code>.</p>
+        <p><code>rappel claude install</code> tells Claude Code to report to rappel. Then name the cards in <code>config.kdl</code>. <a href="docs/monitor/#cards-claude">How it works</a>.</p>
         <pre><code>system-monitor {
     enabled #true
     cards "cpu" "memory" <span>"claude-usage"</span> <span>"claude-sessions"</span>
@@ -175,7 +176,7 @@
         <div>
             <h3>Which tab needs you?</h3>
             <p>A sparkle marks each tab that runs Claude Code: dots while it works, a mark when it waits for your answer. Look away, and a desktop notification says so.</p>
-            <p>Any other program can report its status the same way, through an open protocol.</p>
+            <p>Any other program can report its status the same way, through <a href="docs/monitor/#status">an open protocol</a>.</p>
         </div>
     </div>
 </section>
@@ -209,6 +210,7 @@
             <li>an x86_64 machine with a Vulkan driver, such as Mesa's</li>
             <li>Ubuntu, Kubuntu and Ubuntu Budgie 26.04 and Fedora 45 have all that it needs</li>
             <li><code>rappel uninstall</code> takes rappel out again</li>
+            <li>more about <a href="docs/install/">the install</a>, and your <a href="docs/first-steps/">first steps</a></li>
         </ul>
     </div>
 </section>
@@ -216,6 +218,7 @@
 
 <footer>
     <ul>
+        <li><a href="docs/">Documentation</a></li>
         <li><a href="https://github.com/r-bk/rappel">Source</a></li>
         <li><a href="https://github.com/r-bk/rappel/blob/main/CHANGELOG.md">Changelog</a></li>
         <li><a href="https://github.com/r-bk/rappel/discussions">Discussions</a></li>
