@@ -54,13 +54,37 @@ room.removeAttribute("role");
 room.setAttribute("aria-hidden", "true");
 room.className = "room";
 told.after(room);
-hold(enter, byId("install"));
+const install = byId("install");
+hold(enter, install);
 enter.addEventListener("click", async () => {
     const copied = await copy(byId("curl").textContent);
     told.textContent = copied
         ? "Copied. Paste it in a terminal of the session where you will use rappel, and press Enter there."
         : "The browser did not let the page copy. Select the command below.";
 });
+
+function inView(element) {
+    const box = element.getBoundingClientRect();
+    return box.bottom > 0 && box.top < innerHeight;
+}
+
+addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" || event.ctrlKey || event.altKey || event.metaKey || !inView(told)) {
+        return;
+    }
+    const focused = document.activeElement;
+    if (focused !== document.body && inView(focused)) {
+        return;
+    }
+    event.preventDefault();
+    if (!event.repeat) {
+        install.classList.add("pressed");
+        enter.click();
+    }
+});
+for (const name of ["keyup", "blur"]) {
+    addEventListener(name, () => install.classList.remove("pressed"));
+}
 
 const LAYOUT = [
     [0, "Escape F1:2 F2 F3 F4 F5:6.5 F6 F7 F8 F9:11 F10 F11 F12 PrintScreen:15.25 ScrollLock Pause"],

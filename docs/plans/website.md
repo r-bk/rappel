@@ -25,7 +25,10 @@ One pull request:
      alone still scrolls the page, until the first letter.
    - The cards of Claude Code show large, each with its list open, over the
      marks on the tabs.
-   - The page ends on the `Enter` key, which copies the install command.
+   - The page ends on the `Enter` key, which copies the install command. A
+     click presses it, and so does the reader's own `Enter` while the line
+     that tells of the copy is in view, unless something else in view has
+     the focus.
 2. **app: test that the site shows every built-in theme.** The page takes
    the colors of the theme that the reader picks.
 3. **app: test that the site shows the default shortcuts.** The page lists
@@ -46,7 +49,7 @@ instead (2026-12-28).
 | No build step and no framework                            | The page is a handful of files, and `python3 -m http.server -d site` shows it as it will be                                                                                                                                                 |
 | Nothing comes from another host                           | A visit tells nobody else about the reader. The `Content-Security-Policy` of the page forbids it                                                                                                                                            |
 | The pictures of rappel are captures                       | They show what a user gets. The large letters are HTML, since the reader types them                                                                                                                                                         |
-| The page binds no shortcut                                | The browser has a use for `F12` and the shortcuts. The keys turn red, and the browser still gets them. Only letters without `Ctrl`, `Alt` or `Super` go to the large line                                                                   |
+| The page binds no shortcut but `Enter`                    | The browser has a use for `F12` and the shortcuts. The keys turn red, and the browser still gets them. The browser has no use for `Enter` while nothing has the focus. Only letters without `Ctrl`, `Alt` or `Super` go to the large line   |
 | The keyboard is pictures, not 3D in the browser           | It looks the same on every GPU and weighs less than a 3D library. A key turns red by showing its part of a second picture, where all keys are red                                                                                           |
 | The page is dark, except for the part in the picked theme | The light of the terminal on the keys shows only in the dark. The part in the theme starts with `gnome-light`, a default of rappel                                                                                                          |
 | The page works without JavaScript                         | It then shows all its text and pictures, without the choices, the zoom and the copying. Readers who ask for reduced motion get no zoom either                                                                                               |
