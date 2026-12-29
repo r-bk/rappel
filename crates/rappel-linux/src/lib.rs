@@ -1,5 +1,6 @@
 mod clipboard;
 mod cover;
+mod delay;
 mod desktop;
 mod drops;
 mod hold;

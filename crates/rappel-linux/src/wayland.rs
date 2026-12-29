@@ -116,6 +116,7 @@ use crate::{
     Error,
     clipboard::{self, OFFERED, Selection},
     cover::Cover,
+    delay::Delay,
     desktop::{self, Desktop},
     drops::{self, Dropped, Taken},
     errors::kind::*,
@@ -251,6 +252,7 @@ struct State {
     text_inputs: Option<ZwpTextInputManagerV3>,
     text_input: Option<TextInput>,
     serial: Option<u32>,
+    delay: Delay,
     compositor: CompositorState,
     subcompositor: WlSubcompositor,
     xdg_shell: XdgShell,
@@ -949,6 +951,10 @@ impl Platform {
         Ok(std::mem::take(&mut self.state.events))
     }
 
+    pub fn take_input_delay(&mut self) -> Option<Duration> {
+        self.state.delay.take()
+    }
+
     fn run_loop(&mut self, timeout: Option<Duration>) -> Result<(), Error> {
         let _ = self.connection.flush();
         self.event_loop
@@ -1064,6 +1070,7 @@ impl Platform {
             text_inputs,
             text_input: None,
             serial: None,
+            delay: Delay::default(),
             compositor,
             subcompositor,
             xdg_shell,
@@ -2327,16 +2334,26 @@ impl PointerHandler for State {
                     PointerKind::Leave
                 }
                 PointerEventKind::Motion { .. } => PointerKind::Motion,
-                PointerEventKind::Press { button, serial, .. } => {
+                PointerEventKind::Press {
+                    button,
+                    serial,
+                    time,
+                } => {
                     self.serial = Some(serial);
+                    self.delay.add(time);
                     pointer.pressed = Some(serial);
                     match pointer::button(button) {
                         Some(button) => PointerKind::Press(button),
                         None => continue,
                     }
                 }
-                PointerEventKind::Release { button, serial, .. } => {
+                PointerEventKind::Release {
+                    button,
+                    serial,
+                    time,
+                } => {
                     self.serial = Some(serial);
+                    self.delay.add(time);
                     match pointer::button(button) {
                         Some(button) => PointerKind::Release(button),
                         None => continue,
@@ -2440,9 +2457,10 @@ impl Dispatch2<WlKeyboard, State> for KeyboardEvents {
                 key,
                 state: WEnum::Value(key_state),
                 serial,
-                ..
+                time,
             } => {
                 state.serial = Some(serial);
+                state.delay.add(time);
                 match key_state {
                     KeyState::Pressed => {
                         let tick = move |state: &mut State| state.repeat_key(key);

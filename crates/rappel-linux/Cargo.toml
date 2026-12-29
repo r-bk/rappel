@@ -11,7 +11,7 @@ polling = "=3.11.0"
 rappel-config = { path = "../rappel-config" }
 rappel-unsafe = { path = "../rappel-unsafe", features = ["wayland"] }
 rappel-vt = { path = "../rappel-vt" }
-rustix = { workspace = true, features = ["fs"] }
+rustix = { workspace = true, features = ["fs", "time"] }
 smithay-client-toolkit = { version = "0.21", default-features = false, features = [
     "calloop",
 ] }
