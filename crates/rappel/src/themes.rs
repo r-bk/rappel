@@ -426,7 +426,7 @@ mod tests {
     }
 
     // Exercises the copy of the built-in themes that the site draws its
-    // sample with.
+    // sample with, and their names in its documentation.
     // Simulates a change of the themes that leaves the site as it was.
     #[test]
     fn the_site_shows_every_built_in_theme() {
@@ -449,6 +449,17 @@ mod tests {
         // Its heading gives their number.
         let page = fs::read_to_string(site.join("index.html")).unwrap();
         assert!(page.contains(&format!("<h2>{} themes", THEMES.len())));
+        // The documentation lists the same names.
+        let page = fs::read_to_string(site.join("docs/themes/index.html")).unwrap();
+        let (_, gallery) = page.split_once("<ul class=\"gallery\">").unwrap();
+        let (gallery, _) = gallery.split_once("</ul>").unwrap();
+        let listed: Vec<&str> = gallery
+            .split("<li>")
+            .skip(1)
+            .map(|item| item.split_once("</li>").unwrap().0)
+            .collect();
+        let names = list(None).unwrap();
+        assert_eq!(listed, names.lines().collect::<Vec<_>>());
     }
 
     // Exercises the shortcuts that the site lists.
