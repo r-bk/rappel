@@ -16,6 +16,7 @@ architecture and the roadmap.
 | `docs/vision.md`                | vision, architecture, roadmap                |
 | `docs/adr/`                     | architecture decision records                |
 | `docs/plans/`                   | work plans                                   |
+| `docs/img/`                     | the picture in the README                    |
 | `docs/sequences.md`             | the escape sequences that rappel handles     |
 | `docs/rendering.md`             | how rappel draws, for beginners              |
 | `docs/keyboard.md`              | how rappel reads the keyboard, for beginners |
