@@ -1280,6 +1280,10 @@ pub struct Client {
 }
 
 impl Client {
+    pub fn id(&self) -> u32 {
+        self.child.id()
+    }
+
     pub fn has_exited(&mut self) -> bool {
         !matches!(self.child.try_wait(), Ok(None))
     }
