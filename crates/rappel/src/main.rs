@@ -28,6 +28,7 @@ mod sampling;
 mod session;
 mod settings;
 mod shell;
+mod slowness;
 mod strip;
 mod sysmon;
 mod tab;
@@ -96,6 +97,7 @@ use crate::{
     resume::Records,
     session::Keeper,
     settings::{DEFAULTS, FontSetting, Settings},
+    slowness::{Clock, Slowness},
     strip::{Action, Strip},
     sysmon::SystemMonitor,
     tab::{Owner, Tab},
@@ -639,8 +641,11 @@ fn run(
         }
         None => None,
     };
+    let mut slowness = Slowness::default();
     loop {
+        slowness.end_turn(Clock::now());
         let started = Instant::now();
+        slowness.report(started);
         for notice in notices.due(started) {
             platform.notify(notice);
         }
@@ -664,7 +669,8 @@ fn run(
             )
             .chain(about.as_ref().and_then(About::deadline))
             .chain(tips.deadline())
-            .chain(finder.running().then_some(started));
+            .chain(finder.running().then_some(started))
+            .chain(slowness.deadline());
         let timeout = timeout(
             started,
             pending && awaited.is_none(),
@@ -674,6 +680,7 @@ fn run(
         if events.is_empty() {
             events.extend(platform.dispatch(timeout)?);
         }
+        slowness.start_turn(Clock::now(), platform.take_input_delay());
         if let Some(frame) = frame {
             pointer.set_origin(frame.origin(place_of(&tabs, active, frame, pointer.pane())));
         }
@@ -720,7 +727,10 @@ fn run(
                     pending = true;
                     configured = true;
                 }
-                Event::Frame => awaited = None,
+                Event::Frame => {
+                    awaited = None;
+                    slowness.answer_frame(Instant::now());
+                }
                 Event::Focus(has) => {
                     let lost = focused && !has && frame.is_some();
                     focused = has;
@@ -730,6 +740,7 @@ fn run(
                     blink.set_focus(has, Instant::now());
                     bar.set_focus(has);
                     if !has {
+                        slowness.forget_input();
                         linker.set_ctrl(false);
                     }
                     if let Some(tab) = tabs.get_mut(active) {
@@ -756,6 +767,7 @@ fn run(
                     tracing::info!("the window of the band was asked to close, so the band hides");
                     if frame.is_none() {
                         platform.unmap();
+                        slowness.forget_input();
                         toggle.hide_at_once();
                         continue;
                     }
@@ -1052,6 +1064,7 @@ fn run(
                         Effect::Remap if frame.is_none() => {}
                         Effect::Remap => {
                             platform.unmap();
+                            slowness.forget_input();
                             frame = None;
                             platform.map();
                         }
@@ -2607,6 +2620,7 @@ fn run(
         }
         if toggle.is_cleared() && awaited.is_none() {
             platform.unmap();
+            slowness.forget_input();
             frame = None;
             toggle.unmapped();
         }
@@ -2640,7 +2654,9 @@ fn run(
                 blurred = false;
             }
             platform.request_frame();
-            if renderer.present(&cleared(drawn, background))? == Presented::Skipped {
+            let skipped = renderer.present(&cleared(drawn, background))? == Presented::Skipped;
+            slowness.wait_for_image(renderer.last_wait(), skipped);
+            if skipped {
                 tracing::info!(
                     "the empty frame of the hide was skipped, so the next show may start with the band as it was"
                 );
@@ -2881,7 +2897,9 @@ fn run(
         }
         platform.request_frame();
         let skipped = renderer.present(&scene)? == Presented::Skipped;
+        slowness.wait_for_image(renderer.last_wait(), skipped);
         if !skipped {
+            slowness.ask_frame(Instant::now());
             awaited = Some(now);
         }
         pending = skipped || forgotten;
