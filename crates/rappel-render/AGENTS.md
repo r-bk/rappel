@@ -15,8 +15,18 @@ add to it.
   size, the background or the frame change, so that a repaint works out
   no shadow. It leaves out decorations, graphs and the cursor. It is for
   small windows that change rarely, such as About.
-- `WindowRenderer::last_wait` gives how long the last `present` waited for
-  its image, and whether the GPU still had work when the wait began.
+- `Swapchain` waits for the image of a frame on a thread of its own, one at
+  a time. `acquire` gives it 4 ms and then returns `Waiting`. The caller goes
+  on, and the thread wakes it once the image is there. `Skipped` means that
+  none came within the second that wgpu waits. The surface is configured only
+  while no image is asked for or held.
+- Build a scene only once `acquire` returns `Ready` for its size, and present
+  each scene that is built: `Row::damaged` holds for one scene, so a scene
+  that is not drawn leaves its rows stale. `present` without an image of the
+  size of the scene is an error.
+- `WindowRenderer::last_wait` gives how long the images that the last
+  `acquire` took were waited for, and whether the GPU still had work when the
+  wait began.
 - Vulkan only for now. No wgpu call marked `unsafe`: no unchecked shader
   modules, no pipeline caches, no HAL access.
 - The target is `Rgba8Unorm` offscreen and `Bgra8Unorm` in a window, never an

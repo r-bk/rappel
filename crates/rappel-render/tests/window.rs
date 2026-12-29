@@ -7,13 +7,14 @@ use std::{
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
+        mpsc,
     },
     thread,
     time::{Duration, Instant},
 };
 
 use rappel_render::{
-    Correction, Instance, Presented, Renderer, RendererOptions, WindowRenderer, errors::kind::*,
+    Acquired, Correction, Instance, Renderer, RendererOptions, WindowRenderer, errors::kind::*,
 };
 use rappel_text::{Bitmap, Format};
 use rappel_ui::{Area, Glyph, Rgba, Row, Scene, Terminal};
@@ -89,9 +90,19 @@ struct Server {
     damage: Vec<[i32; 4]>,
     callbacks: Vec<WlCallback>,
     shots: Arc<Mutex<Vec<Shot>>>,
+    keeps: Arc<AtomicBool>,
+    kept: Vec<WlBuffer>,
 }
 
 impl Server {
+    fn release(&mut self) {
+        if !self.keeps.load(Ordering::Relaxed) {
+            for buffer in self.kept.drain(..) {
+                buffer.release();
+            }
+        }
+    }
+
     fn commit(&mut self) {
         let damage = std::mem::take(&mut self.damage);
         if let Some(buffer) = self.attached.take() {
@@ -101,7 +112,7 @@ impl Server {
                 ..shm.read()
             };
             self.shots.lock().unwrap().push(shot);
-            buffer.release();
+            self.kept.push(buffer);
         }
         for callback in self.callbacks.drain(..) {
             callback.done(0);
@@ -279,6 +290,7 @@ delegate_noop!(App: ignore ClientSurface);
 
 struct Compositor {
     shots: Arc<Mutex<Vec<Shot>>>,
+    keeps: Arc<AtomicBool>,
     stop: Arc<AtomicBool>,
     thread: Option<thread::JoinHandle<()>>,
 }
@@ -336,22 +348,27 @@ fn window() -> (Compositor, EventQueue<App>, WaylandSurfaceHandle) {
     handle.insert_client(server_end, Arc::new(())).unwrap();
     let shots = Arc::new(Mutex::new(Vec::new()));
     let stop = Arc::new(AtomicBool::new(false));
+    let keeps = Arc::new(AtomicBool::new(false));
     let mut server = Server {
         attached: None,
         damage: Vec::new(),
         callbacks: Vec::new(),
         shots: shots.clone(),
+        keeps: keeps.clone(),
+        kept: Vec::new(),
     };
     let running = stop.clone();
     let thread = thread::spawn(move || {
         while !running.load(Ordering::Relaxed) {
             display.dispatch_clients(&mut server).unwrap();
+            server.release();
             display.flush_clients().unwrap();
             thread::sleep(Duration::from_millis(1));
         }
     });
     let compositor = Compositor {
         shots,
+        keeps,
         stop,
         thread: Some(thread),
     };
@@ -369,6 +386,17 @@ fn options() -> RendererOptions {
         software: true,
         correction: Correction::NONE,
     }
+}
+
+// Draws a scene once its image is free, which can take a busy machine more
+// than one ask.
+fn show(renderer: &mut WindowRenderer, scene: &Scene) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while renderer.acquire(scene.width, scene.height).unwrap() != Acquired::Ready {
+        assert!(Instant::now() < deadline, "no image");
+        thread::sleep(Duration::from_millis(1));
+    }
+    renderer.present(scene).unwrap();
 }
 
 fn bitmaps() -> [Rc<Bitmap>; 2] {
@@ -469,14 +497,14 @@ fn presents_what_it_draws_offscreen() {
     let _gpu = common::lock_gpu();
     // Make a renderer for a window of the in-process compositor.
     let (compositor, _queue, window) = window();
-    let mut renderer = WindowRenderer::new(&Instance::default(), options(), window).unwrap();
+    let mut renderer = WindowRenderer::new(&Instance::default(), options(), window, || {}).unwrap();
     assert!(renderer.is_software());
     assert!(renderer.draws_subpixel());
     assert!(renderer.draws_translucent());
     // Present a scene of glyphs on a translucent background.
     let glyphs = glyphs(64, 32, &bitmaps());
     let scene = scene(64, 32, &glyphs);
-    assert_eq!(renderer.present(&scene).unwrap(), Presented::Shown);
+    show(&mut renderer, &scene);
     // The compositor gets the frame the offscreen renderer draws, with its
     // alpha.
     let shot = compositor.shot(64, 32);
@@ -493,7 +521,7 @@ fn presents_what_it_draws_offscreen() {
 fn damages_only_what_changed() {
     let _gpu = common::lock_gpu();
     let (compositor, _queue, window) = window();
-    let mut renderer = WindowRenderer::new(&Instance::default(), options(), window).unwrap();
+    let mut renderer = WindowRenderer::new(&Instance::default(), options(), window, || {}).unwrap();
     let mut offscreen = Renderer::new(options()).unwrap();
     let glyphs = glyphs(64, 32, &bitmaps());
     let (kept, typed) = glyphs.split_at(2);
@@ -510,15 +538,15 @@ fn damages_only_what_changed() {
         scene
     };
     // The first frame damages the whole window.
-    assert_eq!(renderer.present(&frame(true)).unwrap(), Presented::Shown);
+    show(&mut renderer, &frame(true));
     assert_eq!(compositor.next().damage, [[0, 0, 64, 32]]);
     // The same frame again damages a single pixel.
-    assert_eq!(renderer.present(&frame(false)).unwrap(), Presented::Shown);
+    show(&mut renderer, &frame(false));
     assert_eq!(compositor.next().damage, [[0, 0, 1, 1]]);
     // A damaged row damages the box of its glyph, cut at the edge, and
     // the compositor still gets the whole frame.
     let scene = frame(true);
-    assert_eq!(renderer.present(&scene).unwrap(), Presented::Shown);
+    show(&mut renderer, &scene);
     let shot = compositor.next();
     assert_eq!(shot.damage, [[60, 26, 4, 6]]);
     assert_eq!(shot.pixels, offscreen.draw(&scene).unwrap().pixels);
@@ -530,14 +558,14 @@ fn damages_only_what_changed() {
 fn damages_the_whole_frame_without_damage_regions() {
     let _gpu = common::lock_gpu();
     let (compositor, _queue, window) = window();
-    let mut renderer = WindowRenderer::new(&Instance::default(), options(), window).unwrap();
+    let mut renderer = WindowRenderer::new(&Instance::default(), options(), window, || {}).unwrap();
     let glyphs = glyphs(64, 32, &bitmaps());
     let mut scene = scene(64, 32, &glyphs);
     // Without damage regions, the driver damages the whole surface at each
     // frame, the same one included.
     renderer.set_damage_regions(false);
     for _ in 0..2 {
-        assert_eq!(renderer.present(&scene).unwrap(), Presented::Shown);
+        show(&mut renderer, &scene);
         assert_eq!(compositor.next().damage, [[0, 0, i32::MAX, i32::MAX]]);
     }
     // Turned on again, they damage the whole window first, since the
@@ -545,9 +573,9 @@ fn damages_the_whole_frame_without_damage_regions() {
     // the same frame.
     renderer.set_damage_regions(true);
     scene.terminals[0].rows[0].damaged = false;
-    assert_eq!(renderer.present(&scene).unwrap(), Presented::Shown);
+    show(&mut renderer, &scene);
     assert_eq!(compositor.next().damage, [[0, 0, 64, 32]]);
-    assert_eq!(renderer.present(&scene).unwrap(), Presented::Shown);
+    show(&mut renderer, &scene);
     assert_eq!(compositor.next().damage, [[0, 0, 1, 1]]);
 }
 
@@ -557,18 +585,57 @@ fn damages_the_whole_frame_without_damage_regions() {
 fn follows_the_size_of_the_scene() {
     let _gpu = common::lock_gpu();
     let (compositor, _queue, window) = window();
-    let mut renderer = WindowRenderer::new(&Instance::default(), options(), window).unwrap();
+    let mut renderer = WindowRenderer::new(&Instance::default(), options(), window, || {}).unwrap();
     let mut offscreen = Renderer::new(options()).unwrap();
     let bitmaps = bitmaps();
     for (width, height) in [(64, 32), (40, 48), (64, 32)] {
         // Present a scene of the next size.
         let glyphs = glyphs(width, height, &bitmaps);
         let scene = scene(width, height, &glyphs);
-        assert_eq!(renderer.present(&scene).unwrap(), Presented::Shown);
+        show(&mut renderer, &scene);
         // The compositor gets a frame of that size, drawn in full.
         let shot = compositor.shot(width, height);
         assert_eq!(shot.pixels, offscreen.draw(&scene).unwrap().pixels);
     }
+}
+
+// Exercises a window whose images are all taken, and the frame drawn once
+// one is free.
+// Simulates a compositor that keeps every buffer that it got, while the user
+// types, and gives them back later.
+#[test]
+fn draws_the_newest_scene_after_a_late_image() {
+    let _gpu = common::lock_gpu();
+    let (compositor, _queue, window) = window();
+    let (wake, woken) = mpsc::channel();
+    let wake = move || wake.send(()).unwrap();
+    let mut renderer = WindowRenderer::new(&Instance::default(), options(), window, wake).unwrap();
+    let glyphs = glyphs(64, 32, &bitmaps());
+    // Draw until the compositor has every image.
+    compositor.keeps.store(true, Ordering::Relaxed);
+    let old = scene(64, 32, &glyphs[..1]);
+    let mut frames = 0;
+    let mut patience = Instant::now();
+    while patience.elapsed() < Duration::from_millis(200) {
+        if renderer.acquire(64, 32).unwrap() == Acquired::Ready {
+            renderer.present(&old).unwrap();
+            compositor.next();
+            frames += 1;
+            patience = Instant::now();
+        }
+        assert!(frames < 20, "the images never run out");
+    }
+    // A free image wakes the caller, who has it at once.
+    while woken.try_recv().is_ok() {}
+    compositor.keeps.store(false, Ordering::Relaxed);
+    woken.recv_timeout(Duration::from_secs(10)).unwrap();
+    assert_eq!(renderer.acquire(64, 32).unwrap(), Acquired::Ready);
+    // It is kept until a scene is drawn into it.
+    assert_eq!(renderer.acquire(64, 32).unwrap(), Acquired::Ready);
+    let new = scene(64, 32, &glyphs);
+    renderer.present(&new).unwrap();
+    let frame = Renderer::new(options()).unwrap().draw(&new).unwrap();
+    assert_eq!(compositor.next().pixels, frame.pixels);
 }
 
 // Exercises scenes the window cannot show.
@@ -578,25 +645,16 @@ fn follows_the_size_of_the_scene() {
 fn refuses_scenes_it_cannot_present() {
     let _gpu = common::lock_gpu();
     let (_compositor, _queue, window) = window();
-    let mut renderer = WindowRenderer::new(&Instance::default(), options(), window).unwrap();
+    let mut renderer = WindowRenderer::new(&Instance::default(), options(), window, || {}).unwrap();
     // A zero-sized scene is an error, not a crash.
-    let empty = Scene {
-        width: 0,
-        height: 10,
-        background: TRANSLUCENT,
-        ..Default::default()
-    };
-    let error = renderer.present(&empty).err().unwrap();
+    let error = renderer.acquire(0, 10).err().unwrap();
     assert_eq!(error.kind(), EMPTY_SCENE);
     // So is one past the device's limit.
-    let wide = Scene {
-        width: renderer.max_size() + 1,
-        height: 10,
-        background: TRANSLUCENT,
-        ..Default::default()
-    };
-    let error = renderer.present(&wide).err().unwrap();
+    let error = renderer.acquire(renderer.max_size() + 1, 10).err().unwrap();
     assert_eq!(error.kind(), TOO_LARGE);
+    // And so is a scene without an image of its size.
+    let error = renderer.present(&scene(64, 32, &[])).err().unwrap();
+    assert_eq!(error.kind(), NO_IMAGE);
 }
 
 // Exercises a window whose compositor goes away before the first frame.
@@ -605,12 +663,15 @@ fn refuses_scenes_it_cannot_present() {
 fn reports_a_lost_surface() {
     let _gpu = common::lock_gpu();
     let (compositor, _queue, window) = window();
-    let mut renderer = WindowRenderer::new(&Instance::default(), options(), window).unwrap();
+    let mut renderer = WindowRenderer::new(&Instance::default(), options(), window, || {}).unwrap();
     // Close the compositor's end of the connection.
     drop(compositor);
-    // Presenting is an error, not a crash.
-    let bitmaps = bitmaps();
-    let glyphs = glyphs(64, 32, &bitmaps);
-    let error = renderer.present(&scene(64, 32, &glyphs)).err().unwrap();
+    // Asking for an image is an error, not a crash.
+    let error = loop {
+        match renderer.acquire(64, 32) {
+            Ok(acquired) => assert_eq!(acquired, Acquired::Waiting),
+            Err(error) => break error,
+        }
+    };
     assert_eq!(error.kind(), SURFACE_LOST);
 }
