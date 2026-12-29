@@ -78,6 +78,10 @@ The root `AGENTS.md` applies; these invariants add to it.
   modifiers held at its time.
 - rappel repeats keys itself only when the compositor gives a rate, and
   repeats the last key pressed that the keymap repeats, as Mutter does.
+- `take_input_delay` gives the longest time from the press or the release of
+  a key or a button to the moment rappel read it. A time more than a minute
+  away counts as no delay, since the protocol leaves the start of the clock
+  open.
 - rappel takes text from input methods through text-input-v3, at
   version 2 where the compositor offers it, with one text input for the
   keyboard of the seat. The binary says with `set_text_input` what has
