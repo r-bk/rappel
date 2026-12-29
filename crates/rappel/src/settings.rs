@@ -749,6 +749,8 @@ pub(crate) fn comment_above(setting: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::{fs, path::Path};
+
     use rappel_linux::{Align, Anchor};
     use rappel_text::{FontSize, Weight};
 
@@ -1632,5 +1634,51 @@ mod tests {
                 "4:15: heigth is not a setting of placement",
             ]
         );
+    }
+
+    fn site_page(name: &str) -> String {
+        let docs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../site/docs");
+        fs::read_to_string(docs.join(name).join("index.html")).unwrap()
+    }
+
+    // Exercises the settings that the documentation on the site explains.
+    // Simulates a new setting, a removed one and a changed default that
+    // leave the page as it was.
+    #[test]
+    fn the_site_explains_every_setting() {
+        // Take each setting of the defaults with its value, those behind a
+        // slashdash too. The themes are one setting, and the shortcuts have
+        // a page of their own.
+        let (settings, _) = DEFAULTS.split_once("\nkeys {").unwrap();
+        let mut expected = Vec::new();
+        let mut in_themes = false;
+        for line in settings.lines() {
+            let setting = line.trim_start().trim_start_matches("/-");
+            if setting == "themes {" {
+                expected.push("themes".to_owned());
+                in_themes = true;
+            } else if in_themes {
+                in_themes = line != "    }";
+            } else if !(setting.is_empty()
+                || setting == "}"
+                || setting.starts_with("//")
+                || setting.ends_with('{'))
+            {
+                expected.push(setting.to_owned());
+            }
+        }
+        // The page names the same ones, in an order of its own.
+        let page = site_page("settings");
+        let mut shown: Vec<String> = page
+            .split("<section class=\"setting\"")
+            .skip(1)
+            .map(|section| {
+                let (_, rest) = section.split_once("<code>").unwrap();
+                rest.split_once("</code>").unwrap().0.to_owned()
+            })
+            .collect();
+        expected.sort();
+        shown.sort();
+        assert_eq!(shown, expected);
     }
 }
