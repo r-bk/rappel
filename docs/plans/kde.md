@@ -570,7 +570,7 @@ of the session:
   the system tray without a new login. Seen in the virtual machine, as
   were an install over ssh with `--unattended`, one over a running rappel,
   and `rappel uninstall`.
-- The lines of `README.md` that fetch `install.sh`, one with curl and one
+- The lines of the install that fetch `install.sh`, one with curl and one
   with wget, install a release. Seen with 0.25.0 on a system without
   rappel, with curl in Konsole and with wget where curl was missing, and
   over an install, with wget in rappel.

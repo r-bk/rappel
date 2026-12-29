@@ -173,7 +173,8 @@ carries a script that fetches it.
      it follows `config.kdl`, and keeps its tabs in files that are gone,
      so they do not come back. Where `restore-tabs` was `#false`, the
      default turns it on, and that rappel makes a new store. The command
-     and `README.md` say so, since a stop would end the shells of the band.
+     and the Install page say so, since a stop would end the shells of the
+     band.
    - Given `--dry-run`, it changes nothing and prints what it would do,
      also with `--purge`: the unit that it would disable, the settings of
      Claude Code that name rappel, the store of the reports of Claude
@@ -253,8 +254,9 @@ carries a script that fetches it.
    `download/0.20.0` in place of `latest/download` installs that release.
    Running the line again installs the latest release over the old one.
 5. **`README.md`**, which GitHub shows on the repository's page: what
-   rappel is, what it needs, the lines of step 4, `rappel uninstall`, and
-   the licenses.
+   rappel is, where it runs, and the licenses. What rappel needs, the lines
+   of step 4 and `rappel uninstall` were there too, until the Install page
+   of the website (`docs/plans/website.md`) took their place.
 6. **The first release** through the workflow, and the checks under To
    verify by hand.
 
@@ -303,7 +305,7 @@ in a commit of its own.
 | Write the tag into the released `install.sh`                            | The script fetches the archive and the sums of its own release, even when a new release lands meanwhile, and `download/<version>/install.sh` installs that version                                                                                                                                                                                                                                                                                               |
 | The work in a function called on the last line                          | A download cut short runs nothing                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `wget -nv` and `curl -fsSL` in the lines                                | Both print a failed download. With `wget -q` a failed download would look like success, since `sh` runs an empty script and exits with 0                                                                                                                                                                                                                                                                                                                         |
-| `curl` first in the install of `README.md`                              | Chosen by the maintainer. For each download `wget -nv` prints the URL that GitHub redirects to, which is signed and hundreds of characters long, and `curl -fsSL` prints nothing. The later commands of `README.md` use `wget`, which the desktop of Ubuntu carries (Sources)                                                                                                                                                                                    |
+| `curl` first in the install of the website                              | Chosen by the maintainer. For each download `wget -nv` prints the URL that GitHub redirects to, which is signed and hundreds of characters long, and `curl -fsSL` prints nothing. Its later commands use `wget`, which the desktop of Ubuntu carries (Sources)                                                                                                                                                                                                   |
 | `curl` or `wget`                                                        | Ubuntu's desktop depends on neither (Sources)                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | Pass over the `curl` of snap                                            | It is confined, with a `/tmp` of its own, so it cannot write into the temporary directory of the script ([curl-snap](https://github.com/boukendesho/curl-snap/issues/1), [forum](https://forum.snapcraft.io/t/classic-confinement-request-for-curl/24611)). rustup-init passes over it too ([rustup-init.sh](https://github.com/rust-lang/rustup/blob/master/rustup-init.sh))                                                                                    |
 | `install.sh` checks the system and the architecture first               | The archive holds a binary for x86_64 Linux alone                                                                                                                                                                                                                                                                                                                                                                                                                |
@@ -410,13 +412,12 @@ On a fresh Ubuntu 26.04 with GNOME, in a new account without `sudo`:
   rappel starts with the next graphical login, and it does;
 - the line ending in `sh -s -- --verify-attestation` verifies the
   archive with `gh` and installs it, and without `gh` it says so and
-  fetches nothing; the commands under Check an archive and Check an
-  installed rappel in `README.md` verify the archive and
-  `~/.local/bin/rappel` too;
+  fetches nothing; the commands under Check where a release comes from on
+  the Install page verify the archive and `~/.local/bin/rappel` too;
 - on Kubuntu 26.04 the line installs rappel too (`docs/plans/kde.md`), and
   in the session of another desktop, such as Sway, it names what is missing
   and writes nothing;
-- on Fedora 45 Workstation both lines of `README.md` install rappel, the
+- on Fedora 45 Workstation both lines install rappel, the
   hotkey works after GNOME asks once to add it, and after a reboot rappel
   starts by itself with its tabs. Seen with 0.25.0 in a virtual machine
   without a GPU, where SELinux denied rappel nothing;

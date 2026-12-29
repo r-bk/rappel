@@ -47,11 +47,16 @@ Another one, once the maintainer was happy with the page:
 3. **app: test that the site explains every setting**, with its default,
    **lists every shortcut**, with its action, and **names every theme**.
 
-A last one, which the maintainer asked for (2026-12-29):
+Then one that the maintainer asked for (2026-12-29):
 
 1. **site: coding: add variables for the colors of the documentation.**
 2. **site: follow the browser's light or dark setting in the
    documentation.** The front page stays dark.
+
+Since the README had grown crowded (2026-12-29):
+
+1. **site: add what only the README explained.**
+2. **docs: point the README to the site for the install.**
 
 The address is `https://r-bk.github.io/rappel/`.
 
@@ -132,6 +137,4 @@ workflow needs. Only `main` may deploy.
 
 ## Later
 
-- A link to the page in the README and in the About box of the repository,
-  once the page is up.
 - A command that takes the pictures again for a new release.

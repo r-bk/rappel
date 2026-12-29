@@ -34,7 +34,7 @@ architecture and the roadmap.
 | `site/docs/`                    | the documentation for users                  |
 | `.github/workflows/pages.yml`   | the deployment of the website                |
 | `.github/dependabot.yml`        | weekly updates of the actions and the crates |
-| `README.md`                     | what rappel is and how to install it         |
+| `README.md`                     | what rappel is and where to read about it    |
 | `CHANGELOG.md`                  | what each release changes, for users         |
 
 The planned crates are listed in `docs/vision.md`, section 6. Each one lives
