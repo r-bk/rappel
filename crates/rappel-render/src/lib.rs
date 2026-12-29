@@ -6,6 +6,7 @@ mod graphs;
 mod images;
 mod paint;
 mod rows;
+mod swapchain;
 mod window;
 mod window_frame;
 mod zoom;
@@ -18,7 +19,7 @@ pub use correction::Correction;
 pub use errors::Error;
 pub use gpu::{Frame, Renderer, RendererOptions, has_adapter};
 pub use paint::Painter;
-pub use window::{Instance, Presented, Wait, WindowRenderer};
+pub use window::{Acquired, Instance, Wait, WindowRenderer};
 
 use rappel_ui::{Rgba, Scene};
 

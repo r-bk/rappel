@@ -57,7 +57,7 @@ use rappel_linux::{
     PointerKind, PointerShape, Preedit, Request, Requests, Scopes, Selection, Shortcut, TextInput,
     TitlebarAction, Waker, Watch,
 };
-use rappel_render::{Instance, Presented, RendererOptions, WindowRenderer};
+use rappel_render::{Acquired, Instance, RendererOptions, WindowRenderer};
 use rappel_store::{SavedPane, Session, Store, TabId};
 use rappel_sysmon::LinuxSampler;
 use rappel_text::CellMetrics;
@@ -426,10 +426,15 @@ fn run(
     if let Some(watch) = watch {
         platform.watch(watch);
     }
+    let waker = platform.waker()?;
     let mut renderer = WindowRenderer::new(
         &instance,
         RendererOptions::default(),
         platform.surface_handle()?,
+        {
+            let waker = waker.clone();
+            move || waker.wake()
+        },
     )?;
     renderer.set_damage_regions(settings.damage_regions);
     tracing::info!(
@@ -479,7 +484,6 @@ fn run(
     let mut styled: Option<(Styled, Option<FrameStyle>)> = None;
     let mut under: Option<Control> = None;
     let mut controls_pressed: Option<Control> = None;
-    let waker = platform.waker()?;
     let mut monitor = SystemMonitor::new(
         &settings.system_monitor,
         theme.monitor,
@@ -2645,6 +2649,12 @@ fn run(
             keeper.keep(&tabs, active);
         }
         if let (true, Some(drawn), true, None) = (toggle.faded_out(now), frame, pending, awaited) {
+            let (width, height) = drawn.device();
+            let acquired = renderer.acquire(width, height)?;
+            slowness.wait_for_image(renderer.last_wait(), acquired == Acquired::Skipped);
+            if acquired == Acquired::Waiting {
+                continue;
+            }
             if opaque {
                 platform.set_opaque(false);
                 opaque = false;
@@ -2653,10 +2663,10 @@ fn run(
                 platform.set_blur(false);
                 blurred = false;
             }
-            platform.request_frame();
-            let skipped = renderer.present(&cleared(drawn, background))? == Presented::Skipped;
-            slowness.wait_for_image(renderer.last_wait(), skipped);
-            if skipped {
+            if acquired == Acquired::Ready {
+                platform.request_frame();
+                renderer.present(&cleared(drawn, background))?;
+            } else {
                 tracing::info!(
                     "the empty frame of the hide was skipped, so the next show may start with the band as it was"
                 );
@@ -2696,6 +2706,12 @@ fn run(
         else {
             continue;
         };
+        let (width, height) = frame.device();
+        let acquired = renderer.acquire(width, height)?;
+        slowness.wait_for_image(renderer.last_wait(), acquired == Acquired::Skipped);
+        if acquired != Acquired::Ready {
+            continue;
+        }
         let line = frame.line();
         tab.areas(frame.grid(), line, &mut areas, &mut cuts);
         let aimed = tab.focused;
@@ -2896,13 +2912,10 @@ fn run(
             scene.popup = Some(copier.label.popup(&mut ui_fonts, scale, area.x, button)?);
         }
         platform.request_frame();
-        let skipped = renderer.present(&scene)? == Presented::Skipped;
-        slowness.wait_for_image(renderer.last_wait(), skipped);
-        if !skipped {
-            slowness.ask_frame(Instant::now());
-            awaited = Some(now);
-        }
-        pending = skipped || forgotten;
+        renderer.present(&scene)?;
+        slowness.ask_frame(Instant::now());
+        awaited = Some(now);
+        pending = forgotten;
     }
 }
 

@@ -14,6 +14,7 @@ module errors {
         error NO_SURFACE display="no GPU surface can be made for the window"
         error UNSUPPORTED_SURFACE display="the window surface lacks Bgra8Unorm or a known alpha mode"
         error SURFACE_LOST display="the window surface is lost"
+        error NO_IMAGE display="no image of the window was acquired for the scene"
     }
     category Options {
         error BAD_CORRECTION display="the contrast or gamma correction is out of range"

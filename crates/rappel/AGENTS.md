@@ -785,11 +785,13 @@ The binary (vision 6.1): it wires the library crates together. The root
   clicks were, its time and its CPU time, the wait for an image, and the time
   to the frame callback once a key or a click has come. It logs one line for
   10 s when one of them takes 250 ms or more (`docs/plans/slowness.md`).
-  Every present goes with `wait_for_image`, and one that shows a frame with
+  Every `acquire` goes with `wait_for_image`, and every frame shown with
   `ask_frame`. The end of the focus and of the window forget the last key,
   since a compositor answers no frame of a window that nobody sees.
 - The main loop asks for a frame callback before every present, and
-  presents again only once it comes, or after `FRAME_WAIT`. While
+  presents again only once it comes, or after `FRAME_WAIT`. It takes
+  snapshots and builds the scene only once `acquire` has an image, and
+  otherwise goes on until the image thread wakes it, or after `RETRY`. While
   synchronized output is set, it takes no snapshot and presents nothing,
   for at most `SYNC_TIMEOUT`.
 - The app ID `io.rbk.rappel` names the window, and in `data/` the desktop

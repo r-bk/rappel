@@ -10,7 +10,7 @@ terminal stayed fast meanwhile, and nothing was in the log. The cause is not
 known, and it never came while someone could look at it.
 
 Reading the code found one way to get there. The thread that reads the keys
-also waits for a free image to draw into, for up to a second at a time
+also waited for a free image to draw into, for up to a second at a time
 ([present.rs](https://github.com/gfx-rs/wgpu/blob/v31.0.1/wgpu-core/src/present.rs)).
 With images that never came back, a key took 505 ms to reach the shell in the
 median, and 766 ms at most, in place of 2 ms.
@@ -24,6 +24,17 @@ One pull request:
 3. **harness: expose the process ID of a client.**
 4. **app: log what kept rappel when it is slow.**
 5. **changelog: record the log of slow times.**
+
+One on top of it:
+
+1. **render: wait for the image of a frame on a thread of its own.** A key
+   then takes 2 ms to reach the shell with no image at all, as with images in
+   time. The frame is built only once its image is there. Building it first
+   lost the rows that changed meanwhile, since a row is drawn again only in
+   the frame after its change, and kept a CPU busy while programs print.
+2. **app: log an image that is late after a key.** It no longer keeps the
+   main loop, which would have left nothing in the log.
+3. **changelog: record that keys do not wait for the picture.**
 
 ## The line in the log
 
@@ -55,23 +66,28 @@ does not handle SIGTERM. A time below 250 ms reads as 0.
 
 ## Decisions
 
-| Decision                                    | Why                                                                                                                                                           |
-| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| It is a warning, always on                  | The slow times are rare, and nobody knows beforehand when to turn a log on                                                                                    |
-| One line for 10 s                           | A slow rappel must not get slower by its log                                                                                                                  |
-| The frame callback counts from a key only   | A compositor sends none for a window that nobody sees                                                                                                         |
-| An event more than a minute old is not late | The protocol leaves the start of the clock open ([wl_keyboard](https://wayland.app/protocols/wayland#wl_keyboard:event:key)). Mutter's is the monotonic clock |
+| Decision                                                      | Why                                                                                                                                                           |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| It is a warning, always on                                    | The slow times are rare, and nobody knows beforehand when to turn a log on                                                                                    |
+| One line for 10 s                                             | A slow rappel must not get slower by its log                                                                                                                  |
+| The frame callback counts from a key only                     | A compositor sends none for a window that nobody sees                                                                                                         |
+| An event more than a minute old is not late                   | The protocol leaves the start of the clock open ([wl_keyboard](https://wayland.app/protocols/wayland#wl_keyboard:event:key)). Mutter's is the monotonic clock |
+| A thread waits for the image, rather than rappel drawing less | Holding frames back until the compositor asks helps only when its callbacks are late too. Images can be late on their own                                     |
 
 ## Hidden behaviour changes
 
 - rappel reads two clocks twice in each turn of the main loop, and asks the
   GPU before each frame whether it is done.
 - The log never holds what is typed, only times and counts.
+- While no image is free, rappel goes on with keys, clicks and the output of
+  the shell, and draws only the newest state once it has an image. Until now
+  it stopped for up to a second at a time.
+- The last frame of a hide waits for its image as before, for a second at
+  most, but keys are read meanwhile.
 
 ## Limits
 
 - The line tells which side was slow, not why the compositor was.
-- A wait that never ends leaves no line, since the thread that waits writes
-  it.
+- A wait that never ends leaves no line, since it counts once it is over.
 - A program that is slow to answer a key, such as a shell that waits for a
   disk, leaves no line.

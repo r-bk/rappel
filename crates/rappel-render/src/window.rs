@@ -1,4 +1,7 @@
-use std::time::{Duration, Instant};
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use rappel_ui::{Rgba, Scene};
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
@@ -9,14 +12,17 @@ use crate::{
     errors::kind::*,
     faded,
     gpu::{self, Gpu},
-    opacity, zoom,
+    opacity,
+    swapchain::Swapchain,
+    zoom,
 };
 
 const WINDOW_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Bgra8Unorm;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Presented {
-    Shown,
+pub enum Acquired {
+    Ready,
+    Waiting,
     Skipped,
 }
 
@@ -24,6 +30,11 @@ pub enum Presented {
 pub struct Wait {
     pub time: Duration,
     pub gpu: bool,
+}
+
+struct Image {
+    texture: wgpu::CurrentSurfaceTexture,
+    wait: Wait,
 }
 
 pub struct Instance(wgpu::Instance);
@@ -36,7 +47,9 @@ impl Default for Instance {
 
 pub struct WindowRenderer {
     gpu: Gpu,
-    surface: wgpu::Surface<'static>,
+    surface: Arc<wgpu::Surface<'static>>,
+    swapchain: Swapchain<Image>,
+    frame: Option<wgpu::SurfaceTexture>,
     config: wgpu::SurfaceConfiguration,
     configured: bool,
     damage: Option<Damage>,
@@ -44,7 +57,12 @@ pub struct WindowRenderer {
 }
 
 impl WindowRenderer {
-    pub fn new<W>(instance: &Instance, options: RendererOptions, window: W) -> Result<Self, Error>
+    pub fn new<W>(
+        instance: &Instance,
+        options: RendererOptions,
+        window: W,
+        wake: impl Fn() + Send + 'static,
+    ) -> Result<Self, Error>
     where
         W: HasWindowHandle + HasDisplayHandle + Send + Sync + 'static,
     {
@@ -65,8 +83,12 @@ impl WindowRenderer {
             );
             return UNSUPPORTED_SURFACE.into();
         };
+        let gpu = Gpu::new(&adapter, correction, WINDOW_FORMAT)?;
+        let surface = Arc::new(surface);
         Ok(WindowRenderer {
-            gpu: Gpu::new(&adapter, correction, WINDOW_FORMAT)?,
+            swapchain: swapchain(gpu.device.clone(), Arc::clone(&surface), wake)?,
+            frame: None,
+            gpu,
             surface,
             config: wgpu::SurfaceConfiguration {
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
@@ -115,33 +137,37 @@ impl WindowRenderer {
         }
     }
 
-    pub fn present(&mut self, scene: &Scene) -> Result<Presented, Error> {
+    pub fn acquire(&mut self, width: u32, height: u32) -> Result<Acquired, Error> {
+        self.wait = Wait::default();
+        if width == 0 || height == 0 {
+            return EMPTY_SCENE.into();
+        }
+        if width > self.gpu.max_size() || height > self.gpu.max_size() {
+            return TOO_LARGE.into();
+        }
+        if self.holds(width, height) {
+            return Ok(Acquired::Ready);
+        }
+        self.frame = None;
+        self.frame = self.next_frame(width, height)?;
+        Ok(match (&self.frame, self.swapchain.is_waiting()) {
+            (Some(_), _) => Acquired::Ready,
+            (None, true) => Acquired::Waiting,
+            (None, false) => Acquired::Skipped,
+        })
+    }
+
+    pub fn present(&mut self, scene: &Scene) -> Result<(), Error> {
+        if !self.holds(scene.width, scene.height) {
+            return NO_IMAGE.into();
+        }
+        let Some(frame) = self.frame.take() else {
+            return NO_IMAGE.into();
+        };
         if let Some(damage) = &mut self.damage {
             damage.add(scene);
         }
-        if scene.width == 0 || scene.height == 0 {
-            return EMPTY_SCENE.into();
-        }
-        if scene.width > self.gpu.max_size() || scene.height > self.gpu.max_size() {
-            return TOO_LARGE.into();
-        }
         let draws = self.gpu.prepare(scene)?;
-        if !self.configured
-            || self.config.width != scene.width
-            || self.config.height != scene.height
-        {
-            self.configure(scene.width, scene.height)?;
-        }
-        let gpu = !self.gpu.is_idle();
-        let started = Instant::now();
-        let frame = self.acquire();
-        self.wait = Wait {
-            time: started.elapsed(),
-            gpu,
-        };
-        let Some(frame) = frame? else {
-            return Ok(Presented::Skipped);
-        };
         let view = frame
             .texture
             .create_view(&wgpu::TextureViewDescriptor::default());
@@ -155,7 +181,13 @@ impl WindowRenderer {
             .as_mut()
             .map_or_else(Vec::new, |damage| damage.take(scene.width, scene.height));
         self.gpu.queue.present_with_damage(frame, &regions);
-        Ok(Presented::Shown)
+        Ok(())
+    }
+
+    fn holds(&self, width: u32, height: u32) -> bool {
+        self.frame
+            .as_ref()
+            .is_some_and(|frame| frame.texture.width() == width && frame.texture.height() == height)
     }
 
     fn configure(&mut self, width: u32, height: u32) -> Result<(), Error> {
@@ -177,9 +209,24 @@ impl WindowRenderer {
         Ok(())
     }
 
-    fn acquire(&mut self) -> Result<Option<wgpu::SurfaceTexture>, Error> {
-        for _ in 0..2 {
-            match self.surface.get_current_texture() {
+    fn next_frame(
+        &mut self,
+        width: u32,
+        height: u32,
+    ) -> Result<Option<wgpu::SurfaceTexture>, Error> {
+        for _ in 0..3 {
+            let resized = self.config.width != width || self.config.height != height;
+            if !self.swapchain.is_waiting() && (resized || !self.configured) {
+                self.configure(width, height)?;
+            }
+            let Some(image) = self.swapchain.take()? else {
+                return Ok(None);
+            };
+            self.wait.time += image.wait.time;
+            self.wait.gpu |= image.wait.gpu;
+            let resized = self.config.width != width || self.config.height != height;
+            match image.texture {
+                _ if resized => {}
                 wgpu::CurrentSurfaceTexture::Success(frame) => return Ok(Some(frame)),
                 wgpu::CurrentSurfaceTexture::Suboptimal(frame) => {
                     self.configured = false;
@@ -188,9 +235,7 @@ impl WindowRenderer {
                 wgpu::CurrentSurfaceTexture::Timeout | wgpu::CurrentSurfaceTexture::Occluded => {
                     return Ok(None);
                 }
-                wgpu::CurrentSurfaceTexture::Outdated => {
-                    self.configure(self.config.width, self.config.height)?;
-                }
+                wgpu::CurrentSurfaceTexture::Outdated => self.configured = false,
                 status @ (wgpu::CurrentSurfaceTexture::Lost
                 | wgpu::CurrentSurfaceTexture::Validation) => {
                     tracing::trace!(?status, "the window surface gives no frame");
@@ -200,6 +245,28 @@ impl WindowRenderer {
         }
         Ok(None)
     }
+}
+
+fn swapchain(
+    device: wgpu::Device,
+    surface: Arc<wgpu::Surface<'static>>,
+    wake: impl Fn() + Send + 'static,
+) -> Result<Swapchain<Image>, Error> {
+    let acquire = move || {
+        let idle = device
+            .poll(wgpu::PollType::Poll)
+            .is_ok_and(|status| status.is_queue_empty());
+        let started = Instant::now();
+        let texture = surface.get_current_texture();
+        Image {
+            texture,
+            wait: Wait {
+                time: started.elapsed(),
+                gpu: !idle,
+            },
+        }
+    };
+    Swapchain::new(acquire, wake)
 }
 
 fn choose(

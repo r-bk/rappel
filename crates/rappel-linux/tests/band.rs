@@ -15,7 +15,7 @@ use rappel_linux::{
     Caret, Event, InputPurpose, Placement, Platform, PlatformOptions, PointerEvent, PointerKind,
     Selection, TextInput, Watch,
 };
-use rappel_render::{Correction, Instance, RendererOptions, WindowRenderer};
+use rappel_render::{Acquired, Correction, Instance, RendererOptions, WindowRenderer};
 use rappel_ui::{Rgba, Scene};
 use rappel_vt::{Key, KeyAction, KeyEvent, ModifierKey, Mods, MouseButton};
 use wayland_client::Connection;
@@ -123,10 +123,12 @@ impl Band {
                 &Instance::default(),
                 renderer_options,
                 platform.surface_handle().unwrap(),
+                || {},
             )
             .unwrap();
             assert!(color.a == u8::MAX || renderer.draws_translucent());
             platform.set_opaque(opaque);
+            let mut wanted: Option<Scene> = None;
             while !stopped.load(Ordering::Relaxed) {
                 let mut timeout = Duration::from_millis(10);
                 for request in requested.lock().unwrap().drain(..) {
@@ -157,14 +159,12 @@ impl Band {
                             ..
                         } => {
                             configured.fetch_add(1, Ordering::Relaxed);
-                            let scene = Scene {
+                            wanted = Some(Scene {
                                 width: (f64::from(width) * scale).round() as u32,
                                 height: (f64::from(height) * scale).round() as u32,
                                 background: color,
                                 ..Default::default()
-                            };
-                            platform.request_frame();
-                            renderer.present(&scene).unwrap();
+                            });
                         }
                         Event::Frame => {
                             counted.fetch_add(1, Ordering::Relaxed);
@@ -192,6 +192,13 @@ impl Band {
                         | Event::FileChanged
                         | Event::NoticeClicked(_) => {}
                     }
+                }
+                if let Some(scene) = &wanted
+                    && renderer.acquire(scene.width, scene.height).unwrap() == Acquired::Ready
+                {
+                    platform.request_frame();
+                    renderer.present(scene).unwrap();
+                    wanted = None;
                 }
             }
             drop(renderer);

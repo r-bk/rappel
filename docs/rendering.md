@@ -1207,7 +1207,7 @@ the window by what shows
 
 To show a frame, wgpu asks Mesa's Vulkan driver for a free image of the
 surface it draws into, draws into it and presents it
-(`WindowRenderer::present` in `crates/rappel-render/src/window.rs`). Mesa
+(`WindowRenderer` in `crates/rappel-render/src/window.rs`). Mesa
 then hands the image to GNOME Shell, as
 [How the image reaches GNOME Shell](#how-the-image-reaches-gnome-shell)
 describes. GNOME Shell puts the band over the windows below it, mixing by
@@ -1225,6 +1225,11 @@ its alpha, and the monitor shows the result at its next refresh.
   next frame is wanted (`Platform::request_frame`), and it draws the next
   frame only once the callback comes, or after 50 ms. A flood of output
   then draws at most once per refresh of the monitor (vision 7).
+- **When no image is free.** GNOME Shell or the GPU may keep every image for
+  a while. A thread of its own waits for the next one (`Swapchain` in
+  `crates/rappel-render/src/swapchain.rs`). The main thread gives it 4 ms,
+  then goes on reading keys until the thread wakes it. It builds the frame
+  only then, so that it shows the newest state.
 - **What changed.** rappel draws every pixel of each frame, but tells
   GNOME Shell which parts changed since the last one, so that GNOME Shell
   redraws only those (`Damage` in `crates/rappel-render/src/damage.rs`).
@@ -1477,6 +1482,7 @@ flowchart LR
         grid[("terminal state<br/>behind a fair lock")]
         store["store thread<br/>the tabs of the band"]
         sysmon["system monitor thread<br/>the samples of the panel"]
+        images["image thread<br/>the next free image"]
     end
     db[("rappel.db")]
     gnome <-->|Wayland| main
@@ -1506,6 +1512,8 @@ flowchart LR
     main -->|what to read| sysmon
     kernel -->|counters| sysmon
     sysmon -->|readings, wakes| main
+    main -->|ask| images
+    images -->|a free image, or none after a second, wakes| main
 ```
 
 | Thread   | Started by                        | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
@@ -1520,6 +1528,7 @@ flowchart LR
 | IO       | the binary (`Io::start`)          | Owns the shell that `rappel-pty` starts on a PTY, the pseudo-terminal that joins rappel and the shell. Reads what the shell prints, up to 64 KiB at a time, and parses each read into the terminal state under a fair lock, which it lets the main loop take between slices of 1 KiB once it has held it for 4 ms, then wakes the main loop: while the band shows, once until the main loop takes its next snapshot, and whenever an event, such as a clipboard write, waits, or a program starts or stops asking for the pointer. Writes to the shell the keys that the main loop encoded and the replies of `rappel-vt`. Tells the main loop when the shell exits or the thread fails: the tab then closes. When its tab closes, hangs the shell up, waits a second for it to exit, kills it if it has not, and reaps it                                   |
 | store    | the binary (`Keeper::start`)      | Writes the tabs of the band, with their ids, places, names and directories, and the active tab, to the SQLite database of `rappel-store`, since a write can take longer than a frame. Takes from the main loop only the last session that it handed over. When rappel quits, the main thread hands it the session once more and waits for it to be written before the thread ends                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | sysmon   | the binary (`Sampling::start`)    | Reads the counters of the machine in `/proc` and `/sys` for the system monitor panel, and while the top card shows or a list of programs is open scans the processes of `/proc` as well, at once when the main loop asks for it and then once per interval, and hands each reading to the main loop, which it wakes. Takes from the main loop what to read and when to stop: a change of the cards, of the cores or of the scan samples at once. Waits without a timeout while nothing is sampled, so that a hidden rappel has no wake-ups of its own. When the main loop starts sampling again after a pause, resets the sampler, and the main loop drops the readings of before the pause. Does not run while `enabled #false` turns the panel off: a reload that turns it off ends the thread after its sample, and one that turns it on starts a new one |
+| image    | the renderer of the window        | Waits for the next free image of the window when the main thread asks for one, for a second at most, and hands it over (`Swapchain`). Wakes the main loop when the image took longer than the 4 ms that the main loop waits for it                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 
 - **The main thread never parses.** It copies the rows that changed under a
   short lock, so a flood of output cannot freeze the band, and orders
@@ -1570,6 +1579,9 @@ sequenceDiagram
     participant Mesa as Mesa Vulkan driver
     Shell->>Linux: a new preferred scale
     Linux->>Main: a Configure event
+    Main->>Render: acquire(width, height)
+    Render->>Mesa: ask for a free image of the band
+    Mesa-->>Main: the image, through the image thread
     Main->>UI: build the scene
     loop every cell with text
         UI->>Text: shape the text, look up each glyph
@@ -1586,7 +1598,6 @@ sequenceDiagram
     UI-->>Main: Scene
     Main->>Render: present(scene)
     Render->>Render: put the new bitmaps in the atlases,<br/>the damaged rows in the instance buffers
-    Render->>Mesa: ask for a free image of the band
     Render->>Mesa: draw commands, then present
     Mesa->>Shell: attach the image, commit the band
     Shell->>Shell: composite the band with the windows below
@@ -1671,7 +1682,8 @@ classDiagram
     }
     class WindowRenderer {
         <<rappel-render>>
-        +present(scene) Presented
+        +acquire(width, height) Acquired
+        +present(scene)
     }
     class Renderer {
         <<rappel-render>>

@@ -518,6 +518,11 @@ frame
   read, and it hands each reading back and wakes the loop. While nothing
   is sampled it waits without a timeout, and while the panel is turned
   off it does not run.
+- **The image thread** waits for a free image of the window, since the
+  compositor or the GPU can keep every image for a second or more, which a
+  key press would otherwise wait behind. The main loop asks for one image at
+  a time, and builds the frame once it has it, so that it draws the newest
+  state (`docs/plans/slowness.md`). The thread wakes it for a late image.
 - **Frame scheduling.**
   - When damage arrives and no frame callback is pending, render at once.
     Otherwise render when the callback fires.
