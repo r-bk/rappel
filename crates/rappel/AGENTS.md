@@ -658,6 +658,10 @@ The binary (vision 6.1): it wires the library crates together. The root
   focus of the tab first, and into the focused pane outside every pane.
   Files go as words of the shell, each with a space after it: a path of
   this machine, quoted unless it needs no quotes, or the URI of any other.
+  sh, bash, zsh, fish and the external commands of Nushell read the quotes
+  alike, since rappel cannot tell which shell reads them. Nushell would run
+  what follows a `'` in the `'\''` of sh, and it expands `/...` and a `!`
+  after a space between quotes too (`docs/plans/drag-and-drop.md`).
   A name with a control character or not in UTF-8 is left out, since a
   paste turns some of these characters into spaces, and the path could
   then name another file. A drop closes quick pick and copy mode as a press
