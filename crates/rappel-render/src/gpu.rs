@@ -335,6 +335,12 @@ impl Gpu {
         self.max_size
     }
 
+    pub(crate) fn is_idle(&self) -> bool {
+        self.device
+            .poll(wgpu::PollType::Poll)
+            .is_ok_and(|status| status.is_queue_empty())
+    }
+
     pub(crate) fn draws_subpixel(&self) -> bool {
         self.lcd.is_some()
     }

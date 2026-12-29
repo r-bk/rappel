@@ -18,7 +18,7 @@ pub use correction::Correction;
 pub use errors::Error;
 pub use gpu::{Frame, Renderer, RendererOptions, has_adapter};
 pub use paint::Painter;
-pub use window::{Instance, Presented, WindowRenderer};
+pub use window::{Instance, Presented, Wait, WindowRenderer};
 
 use rappel_ui::{Rgba, Scene};
 
