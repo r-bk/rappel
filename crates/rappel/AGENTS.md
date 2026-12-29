@@ -781,6 +781,13 @@ The binary (vision 6.1): it wires the library crates together. The root
   focused pane first (`marks::gather`): the attention and the agent of
   any pane, the status that most needs the user, in the order error,
   blocked, done, working, and the first progress.
+- `Slowness` measures each turn of the main loop: how late its keys and
+  clicks were, its time and its CPU time, the wait for an image, and the time
+  to the frame callback once a key or a click has come. It logs one line for
+  10 s when one of them takes 250 ms or more (`docs/plans/slowness.md`).
+  Every present goes with `wait_for_image`, and one that shows a frame with
+  `ask_frame`. The end of the focus and of the window forget the last key,
+  since a compositor answers no frame of a window that nobody sees.
 - The main loop asks for a frame callback before every present, and
   presents again only once it comes, or after `FRAME_WAIT`. While
   synchronized output is set, it takes no snapshot and presents nothing,
