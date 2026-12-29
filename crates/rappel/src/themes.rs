@@ -451,6 +451,30 @@ mod tests {
         assert!(page.contains(&format!("<h2>{} themes", THEMES.len())));
     }
 
+    // Exercises the shortcuts that the site lists.
+    // Simulates a change of a default shortcut that leaves the site as it
+    // was.
+    #[test]
+    fn the_site_shows_the_default_shortcuts() {
+        let site = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../site");
+        let page = fs::read_to_string(site.join("index.html")).unwrap();
+        let mut shown = 0;
+        // Each button that names an action holds its keys after it.
+        for button in page.split("data-action=\"").skip(1) {
+            let (action, rest) = button.split_once('"').unwrap();
+            let (rest, _) = rest.split_once("</button>").unwrap();
+            let keys: Vec<&str> = rest
+                .split("<kbd>")
+                .skip(1)
+                .map(|key| key.split_once("</kbd>").unwrap().0)
+                .collect();
+            let bind = format!("bind \"{}\" {{ {action} }}", keys.join("+"));
+            assert!(DEFAULTS.contains(&bind), "{bind}");
+            shown += 1;
+        }
+        assert!(shown > 0);
+    }
+
     // Exercises the example that `rappel config defaults` prints.
     // Simulates a user who takes its slashdash off and picks the theme.
     #[test]
