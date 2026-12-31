@@ -59,6 +59,10 @@ Since the README had grown crowded (2026-12-29):
 2. **docs: point the README to the site for the install.**
 3. **docs: add a picture of rappel to the README.**
 
+Then one that the maintainer asked for (2026-12-31):
+
+1. **docs: add the project status to the README.**
+
 The address is `https://r-bk.github.io/rappel/`.
 
 The first version of the page was a drawing of a cliff with a climber on a
