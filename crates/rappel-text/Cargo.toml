@@ -11,7 +11,7 @@ freetype = ["dep:freetype-rs"]
 
 [dependencies]
 fontconfig.workspace = true
-freetype-rs = { version = "0.38", optional = true }
+freetype-rs = { version = "0.39", optional = true }
 harfrust = "0.16"
 png.workspace = true
 rappel-unsafe = { path = "../rappel-unsafe", features = ["fontconfig"] }
