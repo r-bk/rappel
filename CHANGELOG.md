@@ -3,6 +3,14 @@
 What each release of rappel changes, for those who use it. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Changed
+
+- **New icons.** The app icon is now the figure-eight descender of the button
+  that lists the tabs, with a prompt in its large ring. The top-bar icon has
+  the same shape.
+
 ## [0.28.1] - 2026-12-31
 
 ### Security
