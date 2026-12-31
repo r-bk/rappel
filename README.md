@@ -13,6 +13,13 @@ and the system monitor can show the sessions and the usage.
 
 See more on its website, [r-bk.github.io/rappel](https://r-bk.github.io/rappel/).
 
+## Project status
+
+- rappel is developed rapidly, with Claude Code
+- the main development platform is Ubuntu 26.10
+- Ubuntu 26.04, Kubuntu 26.04, Ubuntu Budgie 26.04 and Fedora 45 were tested in
+  a VM
+
 ## Install
 
 rappel runs on GNOME, KDE Plasma and Budgie on Wayland, such as on Ubuntu
