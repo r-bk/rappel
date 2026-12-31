@@ -3,6 +3,13 @@
 What each release of rappel changes, for those who use it. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Security
+
+- **Upgrade to zbus 6.10.0** for a security issue in that library,
+  [RUSTSEC-2026-0740](https://rustsec.org/advisories/RUSTSEC-2026-0740).
+
 ## [0.28.0] - 2026-12-29
 
 ### Added
