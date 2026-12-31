@@ -139,8 +139,8 @@ Ubuntu Budgie 26.04 LTS ships it (`docs/plans/budgie.md`).
   ([adw-about-dialog.c](https://gitlab.gnome.org/GNOME/libadwaita/-/blob/1.9.1/src/adw-about-dialog.c#L1425-L1445)).
 - The dock and the dash list the same commands as actions of rappel's
   desktop file, on every GNOME.
-- rappel has icons of its own: an app icon in GNOME's style and a symbolic
-  one for the top bar
+- rappel has icons of its own, which show the descender of its tab-list
+  button: an app icon and a symbolic one for the top bar
   ([app icons](https://developer.gnome.org/hig/guidelines/app-icons.html),
   [UI icons](https://developer.gnome.org/hig/guidelines/ui-icons.html)).
 

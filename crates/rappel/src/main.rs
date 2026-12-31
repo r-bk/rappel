@@ -3958,7 +3958,7 @@ mod tests {
             .lines()
             .filter(|line| line.contains("<path") || line.contains("<rect"))
             .collect();
-        assert_eq!(shapes.len(), 4);
+        assert_eq!(shapes.len(), 1);
         for shape in shapes {
             assert!(
                 shape.contains(r#"class="ColorScheme-Text" fill="currentColor""#),
