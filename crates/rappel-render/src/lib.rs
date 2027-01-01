@@ -17,7 +17,7 @@ pub mod errors {
 
 pub use correction::Correction;
 pub use errors::Error;
-pub use gpu::{Frame, Renderer, RendererOptions, has_adapter};
+pub use gpu::{Adapter, Frame, Renderer, RendererOptions, adapters, has_adapter};
 pub use paint::Painter;
 pub use window::{Acquired, Instance, Wait, WindowRenderer};
 

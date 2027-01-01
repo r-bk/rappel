@@ -1428,6 +1428,33 @@ pub fn has_adapter() -> bool {
     adapter(&instance(), false, None).is_ok()
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Adapter {
+    pub name: String,
+    pub driver: String,
+    pub software: bool,
+    pub picked: bool,
+}
+
+pub fn adapters() -> Vec<Adapter> {
+    let instance = instance();
+    let picked = adapter(&instance, false, None)
+        .ok()
+        .map(|adapter| adapter.get_info());
+    block_on(instance.enumerate_adapters(wgpu::Backends::VULKAN))
+        .iter()
+        .map(wgpu::Adapter::get_info)
+        .map(|info| Adapter {
+            picked: picked.as_ref() == Some(&info),
+            software: info.device_type == wgpu::DeviceType::Cpu,
+            driver: format!("{} {}", info.driver, info.driver_info)
+                .trim()
+                .to_owned(),
+            name: info.name,
+        })
+        .collect()
+}
+
 pub(crate) fn adapter(
     instance: &wgpu::Instance,
     software: bool,
@@ -1501,6 +1528,19 @@ mod tests {
     fn finds_an_adapter() {
         let _gpu = lock_gpu();
         assert!(has_adapter());
+    }
+
+    // Exercises the list of the GPU adapters that rappel report writes.
+    // Simulates the system of the check, which has lavapipe and maybe a GPU.
+    #[test]
+    fn lists_the_adapters_with_the_one_it_picks() {
+        let _gpu = lock_gpu();
+        let adapters = adapters();
+        // Every adapter has a name, and the one that rappel picks is among
+        // them once.
+        assert!(adapters.iter().all(|adapter| !adapter.name.is_empty()));
+        let picked = adapters.iter().filter(|adapter| adapter.picked).count();
+        assert_eq!(picked, 1, "{adapters:?}");
     }
 
     fn software() -> Renderer {
