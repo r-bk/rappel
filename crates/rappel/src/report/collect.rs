@@ -93,6 +93,7 @@ const PORTALS: Tool<'static> = Tool::new(
         "xdg-desktop-portal*",
     ],
 );
+const SESSION: [&str; 2] = ["XDG_CURRENT_DESKTOP", "XDG_SESSION_TYPE"];
 const FONTS: [Tool<'static>; 2] = [
     Tool::new("fc-match", &["monospace"]),
     Tool::new("fc-match", &["emoji"]),
@@ -106,6 +107,7 @@ pub struct Collected {
 }
 
 struct Basics {
+    full: bool,
     os: Os,
     unit: String,
     running: Running,
@@ -144,9 +146,9 @@ impl<T: Send + 'static> Probe<T> {
 }
 
 impl Basics {
-    fn start() -> impl FnOnce(Instant) -> Basics {
+    fn start(full: bool) -> impl FnOnce(Instant) -> Basics {
         let os = Os::read();
-        let running = Probe::start(process::running);
+        let running = Probe::start(move || process::running(full));
         let screen = Probe::start(rappel_linux::survey);
         let gpus = Probe::start(rappel_render::adapters);
         let desktop = Probe::start(install::survey);
@@ -174,6 +176,7 @@ impl Basics {
                 driver: os.vulkan_install(),
             });
             Basics {
+                full,
                 packages: told(packages.wait(until)),
                 screen: screen.wait(until).map_or_else(
                     || Err(late()),
@@ -190,6 +193,13 @@ impl Basics {
         }
     }
 
+    fn printed(&self, tool: Tool<'_>, text: &str) -> String {
+        match self.full {
+            true => tool.above(text),
+            false => text.to_owned(),
+        }
+    }
+
     fn rappel(&self) -> String {
         let mut text = format!("{}\n\n", self.os.title());
         for line in version::info("rappel") {
@@ -198,7 +208,7 @@ impl Basics {
         if let Ok(file) = env::current_exe() {
             let _ = writeln!(text, "file {}", file.display());
         }
-        text += &section(UNIT_NAME, &UNIT.above(&self.unit));
+        text += &section(UNIT_NAME, &self.printed(UNIT, &self.unit));
         text + &section("known problems", &lines(&self.known))
     }
 
@@ -206,12 +216,12 @@ impl Basics {
         let mut text = section("kernel", &kernel_version());
         text += &section("desktops", &lines(&self.desktops));
         let packages = match self.os.package_tool() {
-            Some(tool) => tool.above(&self.packages),
+            Some(tool) => self.printed(tool, &self.packages),
             None => self.packages.clone(),
         };
         text += &section("packages", &packages);
         if let Some(tool) = self.os.security_tool() {
-            text += &section("SELinux", &tool.above(&told(Some(tool.run()))));
+            text += &section("SELinux", &self.printed(tool, &told(Some(tool.run()))));
         }
         text
     }
@@ -228,7 +238,7 @@ impl Basics {
 pub fn collect(title: &str) -> Collected {
     let load = process::load();
     let until = Instant::now() + LIMIT;
-    let basics = Basics::start();
+    let basics = Basics::start(true);
     let portals = Probe::start(|| PORTALS.run());
     let log = Probe::start(|| LOG.run());
     let kernel = Probe::start(|| KERNEL.run());
@@ -297,6 +307,24 @@ pub fn collect(title: &str) -> Collected {
         known: basics.known,
         needs_root: matches!(kernel, Some(Err(_))),
     }
+}
+
+pub fn short() -> (Os, String) {
+    let until = Instant::now() + LIMIT;
+    let basics = Basics::start(false);
+    let crashes = Probe::start(system::recent_crashes);
+    let basics = basics(until);
+    let session = SESSION.map(|name| {
+        let value = env::var(name).unwrap_or_else(|_| "(not set)".to_owned());
+        format!("{name}={value}")
+    });
+    let text = basics.rappel()
+        + &section("session", &lines(&session))
+        + &basics.system()
+        + &section("GPUs", &basics.gpus())
+        + &section("monitors", &basics.screen(monitors))
+        + &section("crashes", &crashes.wait(until).unwrap_or_else(late));
+    (basics.os, text)
 }
 
 pub fn kernel_command() -> String {

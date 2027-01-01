@@ -80,11 +80,11 @@ struct Thread {
     wait: String,
 }
 
-pub fn running() -> Running {
+pub fn running(samples: bool) -> Running {
     let proc = Path::new("/proc");
     let found = find(proc);
     let before: Vec<_> = found.iter().map(|dir| threads(dir)).collect();
-    if !found.is_empty() {
+    if samples && !found.is_empty() {
         thread::sleep(SAMPLE);
     }
     let mut running = Running {

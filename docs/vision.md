@@ -1635,7 +1635,9 @@ does on Wayland: through the Settings portal, with `ReadAll` and the
   - `rappel report [<file>]` collects what helps to find a problem, asks
     what happened, and writes it all to a `tar.gz` in the current directory
     or to the file given. It sends nothing, and the user reads the parts
-    and leaves out any before it writes (`docs/plans/report.md`)
+    and leaves out any before it writes (`docs/plans/report.md`).
+    `rappel report --short` prints a short report for a public issue
+    instead, without the logs and the settings
   - `rappel terminfo` prints rappel's terminfo entry
   - `rappel terminfo install [<dir>]` installs it in `/etc/terminfo`, or
     in the directory given

@@ -23,7 +23,18 @@ const PROGRAM: &str = "rappel";
 const PLAIN: &str = "+,-./:=@_";
 const COREDUMPCTL: &str = "coredumpctl";
 const CRASHES: [&str; 6] = ["--no-pager", "-r", "-n", "5", "info", PROGRAM];
+const CRASH_LIST: [&str; 7] = [
+    "--no-pager",
+    "--no-legend",
+    "-r",
+    "-n",
+    "5",
+    "list",
+    PROGRAM,
+];
+const LAST_CRASHES: usize = 5;
 const GETENFORCE: Tool<'static> = Tool::new("getenforce", &[]);
+const UNKNOWN: &str = "(rappel does not know this collector)\n";
 const MACHINE_IDS: [&str; 2] = ["Machine ID:", "Boot ID:"];
 const INSTALLED: &str = "ii";
 const ABSENT: [char; 2] = ['n', 'c'];
@@ -250,9 +261,28 @@ pub fn crashes() -> String {
             getuid().as_raw(),
             &home(),
         ),
-        Collector::Unknown => "(rappel does not know this collector)\n".to_owned(),
+        Collector::Unknown => UNKNOWN.to_owned(),
     };
     format!("crashes go to: {}\n\n{found}", pattern.trim())
+}
+
+pub fn recent_crashes() -> String {
+    let pattern = fs::read_to_string(CORE_PATTERN).unwrap_or_default();
+    match collector(&pattern) {
+        Collector::Systemd => {
+            let own = own_crashes();
+            let args = [&CRASH_LIST[..], &[&own]].concat();
+            let list = Tool::new(COREDUMPCTL, &args).run();
+            list.unwrap_or_else(|why| format!("({why})\n"))
+        }
+        Collector::Apport => in_short(&apport(
+            Path::new(APPORT_DIR),
+            &APPORT_LOGS,
+            getuid().as_raw(),
+            &home(),
+        )),
+        Collector::Unknown => UNKNOWN.to_owned(),
+    }
 }
 
 fn own_crashes() -> String {
@@ -350,6 +380,21 @@ fn apport(dir: &Path, logs: &[impl AsRef<Path>], user: u32, home: &Path) -> Stri
         true => "(apport knows no crash of rappel)\n".to_owned(),
         false => found.concat(),
     }
+}
+
+fn in_short(crashes: &str) -> String {
+    let (logged, others): (Vec<&str>, Vec<&str>) =
+        crashes.lines().partition(|line| line.contains(APPORT_ID));
+    let called: Vec<&str> = logged
+        .into_iter()
+        .filter(|line| entry(line).is_some_and(|entry| entry.text.starts_with(CALLED)))
+        .collect();
+    let last = &called[called.len().saturating_sub(LAST_CRASHES)..];
+    others
+        .iter()
+        .chain(last)
+        .map(|line| format!("{line}\n"))
+        .collect()
 }
 
 fn logged(log: &str, home: &Path) -> Vec<String> {
@@ -567,6 +612,14 @@ mod tests {
             lines[4].contains(": executable: /usr/bin/rappel "),
             "{text}"
         );
+        // The short report has the file and the signals of the last five
+        // crashes, without the lines that name the program.
+        let short = in_short(&text);
+        assert_eq!(short, format!("{}\n{}\n{}\n", lines[0], lines[1], lines[3]));
+        let many: String = (1..=7).map(|id| crash(id, "/usr/bin/rappel", "")).collect();
+        let short = in_short(&many);
+        assert_eq!(short.lines().count(), 5, "{short}");
+        assert!(short.starts_with("INFO: apport (pid 3) "), "{short}");
         // A log that cannot be read says so. A directory stands in for it,
         // since root may read every file.
         let text = apport(&dir, &[&dir], 1002, ann);

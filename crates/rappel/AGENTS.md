@@ -830,6 +830,9 @@ The binary (vision 6.1): it wires the library crates together. The root
   terminal. The commands of a distribution go in `report/system.rs`, by the
   family in its os-release (`docs/plans/report.md`). A command that rappel
   runs for the report is a `Tool`, which goes above the text that it prints.
+  `--short` prints what goes into a public issue, so it takes no log, no
+  settings and no environment beyond the desktop of the session, and shows
+  no commands.
 - `rappel run` alone logs: `stay` starts `Logging` before `start`. The
   other commands log nothing. They fail with `CommandError`, whose text
   carries the cause, and `main` prints it once, as `rappel: ` and its
