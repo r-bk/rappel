@@ -14,7 +14,8 @@ collects what helps into a file, which the user gives to the developers.
 1. **linux: list the protocols and the monitors of the compositor.**
 2. **render: list the GPU adapters.**
 3. **app: add a command that writes a problem report.**
-4. **site: add a page about problems.**
+4. **app: add a short problem report for issues.**
+5. **site: add a page about problems.**
 
 `rappel report` works from any terminal, also while rappel hangs or does
 not start, since it asks the running rappel nothing:
@@ -28,6 +29,19 @@ not start, since it asks the running rappel nothing:
 5. It writes the file and says where it is.
 
 Without a terminal it asks nothing and writes every part.
+
+`rappel report --short` prints text to paste into an issue. It asks
+nothing and writes no file. It holds only what anyone may read:
+
+- the distribution, the version of rappel, the state of its unit and the
+  problems found
+- the desktop of the session, the kernel, the desktops and the packages that
+  are installed, and SELinux on Fedora
+- the GPUs, and the monitors without the protocols
+- when rappel crashed last, and by which signal
+
+An issue starts with it, and the developers ask for the file when they need
+more.
 
 ## The parts
 
@@ -71,17 +85,19 @@ The commands follow the system, not the desktop alone:
 
 ## Decisions
 
-| Decision                                                    | Why                                                                                                                                                                                                                                                                                                                            |
-| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| No upload                                                   | rappel sends nothing. Anyone can read a file attached to an issue of a public repository ([docs](https://docs.github.com/en/get-started/writing-on-github/working-with-advanced-formatting/attaching-files)), so the user reads the report first, leaves out what is private, and attaches it only when the developers need it |
-| The file goes to the current directory or to the path given | The maintainer wants rappel to choose no place. When the place cannot be written, or the name is taken, the command fails before it asks anything                                                                                                                                                                              |
-| The name ends in four random characters                     | They tell the reports of a day apart, and the report holds them too, for a file that the user renamed                                                                                                                                                                                                                          |
-| It runs as the user                                         | The settings, the journal and the session are the user's. It refuses root, and only the log of the kernel may need it: members of `adm`, `systemd-journal` and `wheel` read it without ([journalctl(1)](https://www.freedesktop.org/software/systemd/man/latest/journalctl.html))                                              |
-| It shows the `sudo` command and asks first                  | The user sees what runs as root. rappel itself never does                                                                                                                                                                                                                                                                      |
-| The settings go in                                          | They explain many problems. The user reads them first, and can leave them out                                                                                                                                                                                                                                                  |
-| It writes the archive with `tar` and `flate2`               | The image protocol brings `flate2` already, and both are MIT or Apache-2.0. The `tar` program would need the parts in files on the disk first                                                                                                                                                                                  |
-| It uses `signal-hook` while the pager or `sudo` runs        | The terminal sends the signal of Ctrl-C to rappel too, which would end it and lose the answers. The standard library handles no signals, and `signal-hook` is small and MIT or Apache-2.0                                                                                                                                      |
-| `-m` leaves out the questions, not the list                 | The user sees what the file holds however the description came                                                                                                                                                                                                                                                                 |
+| Decision                                                      | Why                                                                                                                                                                                                                                                                                                                            |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| No upload                                                     | rappel sends nothing. Anyone can read a file attached to an issue of a public repository ([docs](https://docs.github.com/en/get-started/writing-on-github/working-with-advanced-formatting/attaching-files)), so the user reads the report first, leaves out what is private, and attaches it only when the developers need it |
+| `--short` leaves out the logs, the settings and the processes | An issue is public. A mistake in `config.kdl` still shows, since rappel names it as a problem found, with the setting and its place                                                                                                                                                                                            |
+| `--short` leaves out the commands too                         | The one that lists the packages names about 20 of them, and an issue should be easy to read                                                                                                                                                                                                                                    |
+| The file goes to the current directory or to the path given   | The maintainer wants rappel to choose no place. When the place cannot be written, or the name is taken, the command fails before it asks anything                                                                                                                                                                              |
+| The name ends in four random characters                       | They tell the reports of a day apart, and the report holds them too, for a file that the user renamed                                                                                                                                                                                                                          |
+| It runs as the user                                           | The settings, the journal and the session are the user's. It refuses root, and only the log of the kernel may need it: members of `adm`, `systemd-journal` and `wheel` read it without ([journalctl(1)](https://www.freedesktop.org/software/systemd/man/latest/journalctl.html))                                              |
+| It shows the `sudo` command and asks first                    | The user sees what runs as root. rappel itself never does                                                                                                                                                                                                                                                                      |
+| The settings go in                                            | They explain many problems. The user reads them first, and can leave them out                                                                                                                                                                                                                                                  |
+| It writes the archive with `tar` and `flate2`                 | The image protocol brings `flate2` already, and both are MIT or Apache-2.0. The `tar` program would need the parts in files on the disk first                                                                                                                                                                                  |
+| It uses `signal-hook` while the pager or `sudo` runs          | The terminal sends the signal of Ctrl-C to rappel too, which would end it and lose the answers. The standard library handles no signals, and `signal-hook` is small and MIT or Apache-2.0                                                                                                                                      |
+| `-m` leaves out the questions, not the list                   | The user sees what the file holds however the description came                                                                                                                                                                                                                                                                 |
 
 ## What stays private
 

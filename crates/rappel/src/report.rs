@@ -158,10 +158,16 @@ pub fn run(file: Option<&Path>, message: Option<&str>) -> Result<(), CommandErro
     let path = std::path::absolute(&path).unwrap_or(path);
     crate::print(&format!(
         "\nThe report {id} is in {}\n\
-         rappel sent it nowhere. Attach it to your issue when the developers of\n\
-         rappel ask for it.\n",
+         rappel sent it nowhere. For an issue, start with `rappel report --short`, and\n\
+         attach this file when the developers of rappel ask for it.\n",
         path.display()
     ))
+}
+
+pub fn short() -> Result<(), CommandError<'static>> {
+    user(geteuid())?;
+    let (os, text) = collect::short();
+    crate::print(&Private::from_env(&os.names()).hide(&text))
 }
 
 fn user(euid: Uid) -> Result<(), CommandError<'static>> {

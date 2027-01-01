@@ -46,6 +46,12 @@ pub enum Command {
             help = "Describe the problem with this text"
         )]
         message: Option<String>,
+        #[arg(
+            long,
+            conflicts_with_all = ["file", "message"],
+            help = "Print a short report to paste into an issue"
+        )]
+        short: bool,
     },
     #[command(about = "Print the terminfo entry of rappel")]
     Terminfo {
@@ -688,6 +694,7 @@ mod tests {
         let report = |file: Option<&str>, message: Option<&str>| Command::Report {
             file: file.map(PathBuf::from),
             message: message.map(str::to_owned),
+            short: false,
         };
         // The file and the text are both free to leave out.
         assert_eq!(command(&["report"]), report(None, None));
@@ -708,6 +715,17 @@ mod tests {
         // A second file and an option without its text are mistakes.
         assert_eq!(invalid(&["report", "a", "b"]), "b");
         assert_eq!(kind(&["report", "-m"]), ErrorKind::InvalidValue);
+        // The short report is printed, so it takes neither.
+        let short = Command::Report {
+            file: None,
+            message: None,
+            short: true,
+        };
+        assert_eq!(command(&["report", "--short"]), short);
+        for other in [&["a.tar.gz"][..], &["-m", "It hangs"]] {
+            let args = [&["report", "--short"], other].concat();
+            assert_eq!(kind(&args), ErrorKind::ArgumentConflict, "{other:?}");
+        }
     }
 
     // Exercises the command that prints a script of shell integration.

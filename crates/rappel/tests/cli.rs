@@ -920,6 +920,65 @@ fn writes_a_report_about_a_problem() {
     fs::remove_dir_all(&scratch.dir).unwrap();
 }
 
+// Exercises rappel report --short, whose text goes into a public issue.
+// Simulates a user with a setting of their own and a mistake in
+// config.kdl, and with a log that says more than an issue needs.
+#[test]
+fn prints_a_short_report_for_an_issue() {
+    let scratch = Scratch::new("short-report");
+    let here = scratch.dir.join("here");
+    fs::create_dir_all(&here).unwrap();
+    fs::create_dir_all(scratch.config()).unwrap();
+    let config = "opactiy 1\n// my note\n";
+    fs::write(scratch.config().join("config.kdl"), config).unwrap();
+    // Both logs, of rappel and of the kernel, hold a line about the GPU.
+    let journalctl = scratch.dir.join("stubs/journalctl");
+    fs::write(&journalctl, "#!/bin/sh\necho 'gpu: a line of the log'\n").unwrap();
+    fs::set_permissions(&journalctl, fs::Permissions::from_mode(0o755)).unwrap();
+    let output = scratch
+        .command(Path::new(RAPPEL), &["report", "--short"], "")
+        .current_dir(&here)
+        .env("XDG_CONFIG_HOME", scratch.home.join(".config"))
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let said = String::from_utf8(output.stdout).unwrap();
+    // It names the version, the mistake and every section, in order.
+    assert!(said.contains(env!("CARGO_PKG_VERSION")), "{said}");
+    assert!(said.contains("config.kdl:1:1: "), "{said}");
+    let sections: Vec<&str> = said
+        .lines()
+        .filter_map(|line| line.strip_prefix("== "))
+        .filter(|section| !["SELinux", "/proc/driver/nvidia/version"].contains(section))
+        .collect();
+    assert_eq!(
+        sections,
+        [
+            "app-io.rbk.rappel.service",
+            "known problems",
+            "session",
+            "kernel",
+            "desktops",
+            "packages",
+            "GPUs",
+            "monitors",
+            "crashes"
+        ]
+    );
+    // It names no command that rappel ran, holds no log, no setting and no
+    // home, and leaves no file.
+    assert!(!said.lines().any(|line| line.starts_with("$ ")), "{said}");
+    for private in [
+        "a line of the log",
+        "my note",
+        scratch.home.to_str().unwrap(),
+    ] {
+        assert!(!said.contains(private), "{private}: {said}");
+    }
+    assert_eq!(fs::read_dir(&here).unwrap().count(), 0);
+    fs::remove_dir_all(&scratch.dir).unwrap();
+}
+
 // Exercises rappel install over the copy of a newer rappel.
 // Simulates an older release installed unattended over a newer one:
 // without --allow-downgrade rappel names both versions, exits with
