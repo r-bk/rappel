@@ -37,4 +37,4 @@ body:
         here, so read the report first and leave out what is private.
     validations:
       required: false
-      accept: ".gz,.tar.gz"
+      accept: ".gz"
