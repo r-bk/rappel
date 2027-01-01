@@ -1542,6 +1542,7 @@ dependencies = [
  "tracing-subscriber",
  "wayland-client",
  "wayland-protocols",
+ "wayland-server",
  "wayland-sys",
  "xkbcommon",
  "zbus",
