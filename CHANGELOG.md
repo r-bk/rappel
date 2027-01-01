@@ -5,6 +5,13 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- `rappel report --short` prints what helps to find a problem on your
+  computer, to paste into an issue. `rappel report` writes more to a file,
+  with the log and your settings, which you can read first. Neither sends
+  anything.
+
 ### Security
 
 - **Upgrade to zbus 6.12.0** for a security issue in that library that does
