@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'">
+<title>When something goes wrong - rappel</title>
+<meta name="description" content="What rappel finds on its own, and how to report a problem to its developers.">
+<meta name="theme-color" content="#06080c" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f7f8fa" media="(prefers-color-scheme: light)">
+<link rel="canonical" href="https://r-bk.github.io/rappel/docs/problems/">
+<link rel="icon" href="../../icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../base.css">
+<link rel="stylesheet" href="../docs.css">
+<script type="module" src="../docs.js"></script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to the text</a>
+<header class="bar">
+<a class="mark" href="../../"><img src="../../icon.svg" alt="" width="26" height="26">rappel</a>
+<a href="../">Documentation</a>
+<a href="https://github.com/r-bk/rappel">GitHub</a>
+</header>
+<div class="page">
+<nav class="side" aria-label="Documentation">
+<ul>
+<li><a href="../install/">Install</a></li>
+<li><a href="../first-steps/">First steps</a></li>
+<li><a href="../settings/">Settings</a></li>
+<li><a href="../shortcuts/">Shortcuts and commands</a></li>
+<li><a href="../themes/">Themes and fonts</a></li>
+<li><a href="../terminal/">Working in the terminal</a></li>
+<li><a href="../monitor/">System monitor and Claude Code</a></li>
+<li><a href="../problems/" aria-current="page">When something goes wrong</a>
+<ul>
+<li><a href="#issue">Report a problem</a></li>
+<li><a href="#report">Write a full report</a></li>
+<li><a href="#contents">What is in it</a></li>
+<li><a href="#known">What rappel finds on its own</a></li>
+<li><a href="#slow">When rappel is slow</a></li>
+</ul>
+</li>
+</ul>
+</nav>
+<main id="content">
+<h1>When something goes wrong</h1>
+<p class="about">What rappel finds on its own, and how to report a problem to its developers.</p>
+<h2 id="issue">Report a problem</h2>
+<p>Open an <a href="https://github.com/r-bk/rappel/issues/new/choose">issue</a>, say what happened, and paste what this command prints:</p>
+<pre><code>rappel report --short</code></pre>
+<p>It prints the version of rappel, the distribution, the desktop, the packages that rappel works with, the GPUs, the monitors, the last crashes and the problems that rappel <a href="#known">knows an answer to</a>. Anyone can read an issue, so it leaves out the log and your settings, but for a mistake in them.</p>
+<p>The developers may then ask for a full report.</p>
+<h2 id="report">Write a full report</h2>
+<p>A full report is one file with what helps to find a problem on your computer. Write it while the problem is there, from any terminal, even when rappel does not react:</p>
+<pre><code>rappel report</code></pre>
+<ol>
+<li>rappel looks at your system, which takes a second or two, and names the problems that it <a href="#known">knows an answer to</a>.</li>
+<li>It asks what happened. An empty line ends an answer.</li>
+<li>It lists the files of the report. Type the number of one to read it, or <code>-3</code> to leave out the third.</li>
+<li>Type <code>w</code> to write the report, or <code>q</code> to stop without one.</li>
+</ol>
+<p>The report goes into the directory that you are in. Name a file to put it somewhere else, and give the description at once to skip the questions:</p>
+<pre><code>rappel report ~/slow.tar.gz
+rappel report -m "It hangs when I drag a tab"</code></pre>
+<p><strong>The report is yours.</strong> rappel sends it nowhere, and only you can read the file. Anyone can download a file that is attached to an issue, so read the report first, and leave out what nobody else may see.</p>
+<h2 id="contents">What is in it</h2>
+<div class="table"><table>
+<thead><tr><th>File</th><th>What it holds</th></tr></thead>
+<tbody>
+<tr><td><code>description.txt</code></td><td>what you wrote</td></tr>
+<tr><td><code>rappel.txt</code></td><td>the version of rappel, the state of its service and the problems that it found</td></tr>
+<tr><td><code>config.kdl</code></td><td>your settings</td></tr>
+<tr><td><code>system.txt</code></td><td>the distribution, the desktop, the versions of the packages that rappel works with, and the fonts</td></tr>
+<tr><td><code>screen.txt</code></td><td>the monitors with their sizes and scales, and the protocols of the desktop</td></tr>
+<tr><td><code>gpu.txt</code></td><td>the GPUs and their drivers</td></tr>
+<tr><td><code>process.txt</code></td><td>what the running rappel does, and the load of the computer</td></tr>
+<tr><td><code>log.txt</code></td><td>the log of rappel, of 7 days at most</td></tr>
+<tr><td><code>crashes.txt</code></td><td>the crashes of rappel that the system recorded</td></tr>
+<tr><td><code>kernel.txt</code></td><td>what the kernel said about the GPU, memory and rappel</td></tr>
+</tbody></table></div>
+<ul>
+<li>The report never holds what you typed or what programs printed, your clipboard, your shell history or your open tabs. The log may name a Claude Code session, by its id or its name.</li>
+<li>A line that starts with <code>$</code> is the command that printed the text below it, so you can run it yourself. rappel hides names in that text and leaves out lines that do not help.</li>
+<li>Your home reads as <code>~</code>, and your user name and the name of the computer as <code>&lt;user&gt;</code> and <code>&lt;host&gt;</code>. What you write yourself stays as it is.</li>
+<li>Do not run it with <code>sudo</code>. When only root can read the log of the kernel, rappel shows the command that does and asks before it runs it.</li>
+</ul>
+<h2 id="known">What rappel finds on its own</h2>
+<p><code>rappel report</code> says so when one of these may be the cause:</p>
+<ul>
+<li>rappel is not installed, does not run, or stopped with an error;</li>
+<li>an update waits for <code>rappel restart</code>;</li>
+<li>the desktop is not <a href="../install/">one that rappel supports</a>;</li>
+<li>rappel finds no driver for your GPU, and names the command that installs one on Ubuntu and Fedora;</li>
+<li>the driver of your GPU does not answer;</li>
+<li><code>config.kdl</code> has a mistake, with its line, or rappel cannot read it.</li>
+</ul>
+<h2 id="slow">When rappel is slow</h2>
+<p>When keys, clicks or the picture take long, rappel writes a line with <code>rappel was slow</code> to its log. It says what rappel waited for, never what you typed. The full report holds the log, so the line is in it even when you write the report later.</p>
+<nav class="turn" aria-label="Pages before and after">
+<a rel="prev" href="../monitor/"><span>Before</span>System monitor and Claude Code</a>
+</nav>
+</main>
+</div>
+</body>
+</html>
