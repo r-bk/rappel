@@ -1,0 +1,40 @@
+name: Problem
+description: Something in rappel does not work as it should
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: Anyone can read this issue, so leave out what is private.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happened?
+      description: |
+        Say what you did, what you saw and what you expected instead. Say how
+        often it happens too. You can add pictures.
+    validations:
+      required: true
+  - type: textarea
+    id: short-report
+    attributes:
+      label: Short report
+      description: |
+        Paste what `rappel report --short` prints. If the command fails, paste
+        its error and what `rappel info` prints, and name your distribution and
+        your desktop.
+      render: text
+    validations:
+      required: true
+  - type: upload
+    id: full-report
+    attributes:
+      label: Full report
+      description: |
+        Leave this empty for now: most issues do not need it, and you can add
+        it in a comment when we ask for it. `rappel report` writes this file,
+        with the log of rappel and your settings. Anyone can download it from
+        here, so read the report first and leave out what is private.
+    validations:
+      required: false
+      accept: ".gz,.tar.gz"
