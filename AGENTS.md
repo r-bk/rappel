@@ -27,6 +27,7 @@ architecture and the roadmap.
 | `.github/CODEOWNERS`            | the default owner of every file              |
 | `.github/workflows/check.yml`   | the CI, which runs `cargo xtask check`       |
 | `.github/workflows/harness.yml` | the harness, every week on `main`            |
+| `.github/ISSUE_TEMPLATE/`       | the form of an issue about a problem         |
 | `.github/ucs-detect.txt`        | the packages of ucs-detect with their hashes |
 | `.github/workflows/release.yml` | the release, on a version tag                |
 | `release/about.*`               | the licenses of the crates in a release      |
