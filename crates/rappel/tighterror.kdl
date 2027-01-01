@@ -168,6 +168,16 @@ module errors {
             field path type="std::path::PathBuf"
             field error type="std::io::Error"
         }
+        error REPORT_AS_ROOT display="run `rappel report` as the user who uses rappel, not as root; it asks before it runs a command with sudo"
+        error REPORT_EXISTS display="the file for the report exists" {
+            spec { format "{path:?} exists, and rappel replaces no file; name another one" }
+            field path type="std::path::PathBuf"
+        }
+        error REPORT_UNWRITTEN display="rappel cannot write the report" {
+            spec { format "rappel cannot write {path:?}: {error}; name another file, as in `rappel report <file>`" }
+            field path type="std::path::PathBuf"
+            field error type="std::io::Error"
+        }
         error NO_SYSTEMCTL display="rappel cannot start systemctl" {
             spec { format "rappel cannot start systemctl: {error}" }
             field error type="std::io::Error"

@@ -1,12 +1,15 @@
 use std::{
     fs,
+    io::Read,
     os::unix::{ffi::OsStrExt, fs::PermissionsExt},
     path::{Path, PathBuf},
     process::{Command, Output},
 };
 
+use flate2::read::GzDecoder;
 use jiff::Timestamp;
 use rappel_config::Config;
+use tar::Archive;
 
 const RAPPEL: &str = env!("CARGO_BIN_EXE_rappel");
 const NO_BUS: &str = concat!(
@@ -774,6 +777,147 @@ impl Scratch {
         let _ = fs::remove_file(&self.log);
         log
     }
+}
+
+fn files_of(report: &Path) -> Vec<(String, String)> {
+    let mut archive = Archive::new(GzDecoder::new(fs::File::open(report).unwrap()));
+    let entries = archive.entries().unwrap();
+    entries
+        .map(|entry| {
+            let mut entry = entry.unwrap();
+            let path = entry.path().unwrap().into_owned();
+            let mut text = String::new();
+            entry.read_to_string(&mut text).unwrap();
+            let name = path.file_name().unwrap().to_str().unwrap();
+            (name.to_owned(), text)
+        })
+        .collect()
+}
+
+// Exercises rappel report as a script runs it, without a terminal.
+// Simulates a user with a mistake in config.kdl, whose log names the home,
+// and whose kernel log is not for them: rappel writes the report into the
+// current directory and asks nothing.
+// Then the same user names a file, twice.
+#[test]
+fn writes_a_report_about_a_problem() {
+    let scratch = Scratch::new("report");
+    let here = scratch.dir.join("here");
+    fs::create_dir_all(&here).unwrap();
+    fs::create_dir_all(scratch.config()).unwrap();
+    fs::write(scratch.config().join("config.kdl"), "opactiy 1\n").unwrap();
+    // The log of the unit holds a path in the home and an escape sequence,
+    // and the log of the kernel comes empty, as for a user who may not read
+    // it.
+    let journalctl = scratch.dir.join("stubs/journalctl");
+    fs::write(
+        &journalctl,
+        "#!/bin/sh\n\
+         case \" $* \" in\n\
+         *\" --user \"*) printf 'reads %s/x \\033[2J\\n' \"$HOME\" ;;\n\
+         esac\n",
+    )
+    .unwrap();
+    fs::set_permissions(&journalctl, fs::Permissions::from_mode(0o755)).unwrap();
+    let report = |args: &[&str]| {
+        let args: Vec<&str> = ["report"].iter().chain(args).copied().collect();
+        scratch
+            .command(Path::new(RAPPEL), &args, "")
+            .current_dir(&here)
+            .env("XDG_CONFIG_HOME", scratch.home.join(".config"))
+            .env("SECRET_TOKEN", "hunter2")
+            .output()
+            .unwrap()
+    };
+    let output = report(&["-m", "It hangs."]);
+    assert!(output.status.success(), "{output:?}");
+    let said = String::from_utf8(output.stdout).unwrap();
+    // It names the mistake, and the one file that it wrote.
+    assert!(said.contains("config.kdl:1:1: "), "{said}");
+    let written: Vec<PathBuf> = fs::read_dir(&here)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .collect();
+    let [written] = written.as_slice() else {
+        panic!("{written:?}");
+    };
+    assert!(said.contains(written.to_str().unwrap()), "{said}");
+    let name = written.file_name().unwrap().to_str().unwrap();
+    assert!(name.starts_with("rappel-report-2"), "{name}");
+    assert!(name.ends_with(".tar.gz"), "{name}");
+    // The description comes first, then every other file.
+    let files = files_of(written);
+    let names: Vec<&str> = files.iter().map(|(name, _)| name.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "description.txt",
+            "rappel.txt",
+            "config.kdl",
+            "system.txt",
+            "screen.txt",
+            "gpu.txt",
+            "process.txt",
+            "log.txt",
+            "crashes.txt",
+            "kernel.txt"
+        ]
+    );
+    let text = |name: &str| {
+        let found = files.iter().find(|(file, _)| file == name);
+        found.unwrap().1.as_str()
+    };
+    assert_eq!(text("description.txt"), "It hangs.\n");
+    assert_eq!(text("config.kdl"), "opactiy 1\n");
+    assert!(text("rappel.txt").contains(env!("CARGO_PKG_VERSION")));
+    // The home reads as a tilde, and the escape sequence as text. Each log
+    // has the command above it that printed it.
+    let (command, log) = text("log.txt").split_once('\n').unwrap();
+    assert!(
+        command.starts_with("$ journalctl --user -u app-io.rbk.rappel.service "),
+        "{command}"
+    );
+    assert_eq!(log, "reads ~/x \\u{1b}[2J\n");
+    let (command, log) = text("kernel.txt").split_once('\n').unwrap();
+    assert!(command.starts_with("$ journalctl -k "), "{command}");
+    assert_eq!(
+        log,
+        "(this user cannot read the log of the kernel: journalctl prints nothing)\n"
+    );
+    // So has each section of another program.
+    for (name, section) in [
+        (
+            "rappel.txt",
+            "== app-io.rbk.rappel.service\n$ systemctl --user show app-io.rbk.rappel.service ",
+        ),
+        ("system.txt", "== portals\n$ systemctl --user list-units "),
+        ("system.txt", " 'xdg-desktop-portal*'\n"),
+        ("system.txt", "== fonts\n$ fc-match monospace\n"),
+    ] {
+        assert!(text(name).contains(section), "{section}: {}", text(name));
+    }
+    assert!(text("screen.txt").contains("Wayland compositor"));
+    // No file holds the home or a variable that rappel does not know.
+    for (name, text) in &files {
+        assert!(!text.contains(scratch.home.to_str().unwrap()), "{name}");
+        assert!(!text.contains("hunter2"), "{name}: {text}");
+    }
+    // A file that the user names goes exactly there, and a second report
+    // leaves it alone and fails before it collects anything.
+    let output = report(&["mine.tar.gz"]);
+    assert!(output.status.success(), "{output:?}");
+    let mine = here.join("mine.tar.gz");
+    let before = fs::read(&mine).unwrap();
+    let output = report(&["mine.tar.gz"]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(output.stdout.is_empty(), "{output:?}");
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(
+        stderr.contains("\"mine.tar.gz\" exists, and rappel replaces no file"),
+        "{stderr}"
+    );
+    assert_eq!(fs::read(&mine).unwrap(), before);
+    fs::remove_dir_all(&scratch.dir).unwrap();
 }
 
 // Exercises rappel install over the copy of a newer rappel.

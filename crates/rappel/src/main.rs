@@ -23,6 +23,7 @@ mod notices;
 mod pane;
 mod pick;
 mod pointer;
+mod report;
 mod resume;
 mod sampling;
 mod session;
@@ -219,6 +220,7 @@ fn main() -> ExitCode {
         Command::Restart => end(Request::Restart(None)),
         Command::Info => print_info(),
         Command::Version => print_version(),
+        Command::Report { file, message } => report::run(file.as_deref(), message.as_deref()),
         Command::Terminfo { command: None } => print_terminfo(),
         Command::Terminfo {
             command: Some(TerminfoCommand::Install { dir }),

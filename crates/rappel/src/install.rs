@@ -27,7 +27,7 @@ const UNIT: &str = include_str!("../data/systemd/app-io.rbk.rappel.service");
 const AUTOSTART: &str = include_str!("../data/autostart/io.rbk.rappel-budgie.desktop");
 const APP_ICON: &str = include_str!("../data/icons/io.rbk.rappel.svg");
 const SYMBOLIC_ICON: &str = include_str!("../data/icons/io.rbk.rappel-symbolic.svg");
-const UNIT_NAME: &str = "app-io.rbk.rappel.service";
+pub const UNIT_NAME: &str = "app-io.rbk.rappel.service";
 const ICON_THEME: &str = "icons/hicolor";
 const SERVICES: &str = "dbus-1/services";
 const DOC_DIR: &str = "doc/rappel";
@@ -91,6 +91,12 @@ struct Places {
 struct Found {
     files: Vec<PathBuf>,
     dirs: Vec<PathBuf>,
+}
+
+#[derive(Debug, Default, PartialEq)]
+pub struct Survey {
+    pub desktops: Vec<String>,
+    pub missing: Vec<String>,
 }
 
 #[derive(Debug, Default, PartialEq)]
@@ -201,6 +207,29 @@ pub fn install(
         eprintln!("rappel: {note}");
     }
     Ok(())
+}
+
+pub fn survey() -> Survey {
+    let system = System {
+        desktop: env::var_os("XDG_CURRENT_DESKTOP"),
+        session: env::var_os("XDG_SESSION_TYPE"),
+        ..System::default()
+    };
+    let found: Vec<(&Desktop, String)> = [&GNOME, &PLASMA, &BUDGIE]
+        .into_iter()
+        .filter_map(|desktop| Some((desktop, desktop.read()?)))
+        .collect();
+    let read = |wanted: &Desktop| {
+        let (_, output) = found.iter().find(|(desktop, _)| *desktop == wanted)?;
+        Some(output.clone())
+    };
+    Survey {
+        desktops: found
+            .iter()
+            .filter_map(|(desktop, output)| desktop.line(output).map(str::to_owned))
+            .collect(),
+        missing: supported(&system, None, read).err().unwrap_or_default(),
+    }
 }
 
 fn add_shortcut(binary: &Path) {
@@ -553,6 +582,12 @@ impl Desktop {
             "{} {} or newer (found {found})",
             self.title, self.min
         ))
+    }
+
+    fn line<'a>(&self, output: &'a str) -> Option<&'a str> {
+        let mut lines = output.lines().map(str::trim);
+        let named = lines.clone().find(|line| line.starts_with(self.prefix));
+        named.or_else(|| lines.next())
     }
 
     fn version<'a>(&self, output: &'a str) -> Option<&'a str> {
@@ -1773,5 +1808,8 @@ mod tests {
         assert_eq!(GNOME.version("GNOME Shell x.1\n"), None);
         assert_eq!(GNOME.version(""), None);
         assert_eq!(PLASMA.version("GNOME Shell 51.0\n"), None);
+        // A problem report shows the line of the version, or else the first.
+        assert_eq!(PLASMA.line("warning\nkwin 6.6.7\n"), Some("kwin 6.6.7"));
+        assert_eq!(PLASMA.line("KWin 7\nmore\n"), Some("KWin 7"));
     }
 }
