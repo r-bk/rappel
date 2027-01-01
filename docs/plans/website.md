@@ -59,6 +59,11 @@ Since the README had grown crowded (2026-12-29):
 2. **docs: point the README to the site for the install.**
 3. **docs: add a picture of rappel to the README.**
 
+With `rappel report` (2027-01-01):
+
+1. **site: add a page about problems.** It takes over what the first steps
+   said about a slow rappel.
+
 Then one that the maintainer asked for (2026-12-31):
 
 1. **docs: add the project status to the README.**
@@ -87,7 +92,7 @@ instead (2026-12-28).
 | The page works without JavaScript                         | It then shows all its text and pictures, without the choices, the zoom and the copying. Readers who ask for reduced motion get no zoom either                                                                                               |
 | The page follows `main`, not the releases                 | A fix of the page need not wait for a release. Between a merge and the next release the page may show a theme that the released rappel does not have yet                                                                                    |
 | The notices are deployed too                              | The page holds the colors and the fonts of other projects, whose licenses ask that their notices go with them. `site/NOTICES.md` has those of the fonts, so that a release does not carry them. The link works only on the deployed page    |
-| The documentation is HTML by hand too                     | Seven pages need no generator, and one would bring a build step. The frame around the text is the same in each file                                                                                                                         |
+| The documentation is HTML by hand too                     | A few pages need no generator, and one would bring a build step. The frame around the text is the same in each file                                                                                                                         |
 | The settings page has words of its own                    | The comments of `rappel config defaults` are for a reader who has the file open. The page groups the settings by what they are about, and links to the pages that show their use. The test keeps the names and the defaults the same        |
 | The documentation works without JavaScript                | A script adds the buttons that copy and the colors of the themes. The text, the links and the names of the themes are in the HTML                                                                                                           |
 | A workflow deploys `site/`                                | The other way to publish takes a branch, with its root or `docs/` ([sources](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)), and `docs/` holds these plans |
