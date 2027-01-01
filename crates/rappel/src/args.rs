@@ -35,6 +35,18 @@ pub enum Command {
     Info,
     #[command(about = "Print the version alone")]
     Version,
+    #[command(about = "Write a report about a problem")]
+    Report {
+        #[arg(value_name = "FILE", help = "The file to write")]
+        file: Option<PathBuf>,
+        #[arg(
+            short,
+            long,
+            value_name = "TEXT",
+            help = "Describe the problem with this text"
+        )]
+        message: Option<String>,
+    },
     #[command(about = "Print the terminfo entry of rappel")]
     Terminfo {
         #[command(subcommand)]
@@ -666,6 +678,36 @@ mod tests {
         assert_eq!(kind(&["completions"]), ErrorKind::MissingRequiredArgument);
         assert_eq!(kind(&["completions", "tcsh"]), ErrorKind::InvalidValue);
         assert_eq!(invalid(&["completions", "bash", "zsh"]), "zsh");
+    }
+
+    // Exercises the command that writes a report.
+    // Simulates a user who names nothing, a file, a text in both spellings,
+    // and both, and one who names two files or no text.
+    #[test]
+    fn reads_the_report_command() {
+        let report = |file: Option<&str>, message: Option<&str>| Command::Report {
+            file: file.map(PathBuf::from),
+            message: message.map(str::to_owned),
+        };
+        // The file and the text are both free to leave out.
+        assert_eq!(command(&["report"]), report(None, None));
+        assert_eq!(
+            command(&["report", "/tmp/a.tar.gz"]),
+            report(Some("/tmp/a.tar.gz"), None)
+        );
+        for option in ["-m", "--message"] {
+            assert_eq!(
+                command(&["report", option, "It hangs"]),
+                report(None, Some("It hangs"))
+            );
+        }
+        assert_eq!(
+            command(&["report", "a.tar.gz", "-m", "It hangs"]),
+            report(Some("a.tar.gz"), Some("It hangs"))
+        );
+        // A second file and an option without its text are mistakes.
+        assert_eq!(invalid(&["report", "a", "b"]), "b");
+        assert_eq!(kind(&["report", "-m"]), ErrorKind::InvalidValue);
     }
 
     // Exercises the command that prints a script of shell integration.

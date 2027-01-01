@@ -1632,6 +1632,10 @@ does on Wayland: through the Settings portal, with `ReadAll` and the
   - `rappel info` prints the version, the commit and the build time, as
     seconds and as a local date, of the binary that runs it
   - `rappel version` prints the version alone, such as `0.4.0`
+  - `rappel report [<file>]` collects what helps to find a problem, asks
+    what happened, and writes it all to a `tar.gz` in the current directory
+    or to the file given. It sends nothing, and the user reads the parts
+    and leaves out any before it writes (`docs/plans/report.md`)
   - `rappel terminfo` prints rappel's terminfo entry
   - `rappel terminfo install [<dir>]` installs it in `/etc/terminfo`, or
     in the directory given
@@ -1757,6 +1761,9 @@ about 20 s after it starts in a session of the harness, a time that the
 - OSC 52 may write the clipboard but may not read it, by default.
 - No title reporting back to the application.
 - Pasted and dropped text is sanitized, and bracketed paste is honored.
+- A problem report stays on the computer, readable by its user alone. It
+  holds no text of the terminal, and hides the names of the user and the
+  computer.
 - The path of a dropped file is quoted for the shell, in a way that Nushell
   reads too. A name that holds a control character is left out, since a line
   break in it could end a line.

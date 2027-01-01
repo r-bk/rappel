@@ -14,8 +14,8 @@ The binary (vision 6.1): it wires the library crates together. The root
   asks when a tab is busy.
 - Every command but `run --window`, `-h`, `--help`, `help`, `-V`,
   `--version`, `config defaults`, `config theme`, `config themes`, `info`,
-  `version`, `terminfo`, `completions` and `shell-integration` goes through
-  the session bus. Only
+  `version`, `report`, `terminfo`, `completions` and `shell-integration`
+  goes through the session bus. Only
   `rappel run` claims the name, before it reads `config.kdl` and connects to
   Wayland, and exits when another rappel owns it, with a warning when
   `--config` names a file; it starts with the band hidden. `rappel show` and
@@ -823,6 +823,13 @@ The binary (vision 6.1): it wires the library crates together. The root
   of the store (`rappel_store::files`) with their directories only when
   given `--purge`. It finds all of these before it
   removes any (`Found`), so that `--dry-run` names the same ones.
+- `rappel report` asks the running rappel nothing, so that it works while
+  that one hangs. Each part comes from a thread of its own with a time
+  limit, and a part that fails holds the reason instead. Every collected
+  text goes through `Private::hide`, and never holds the text of the
+  terminal. The commands of a distribution go in `report/system.rs`, by the
+  family in its os-release (`docs/plans/report.md`). A command that rappel
+  runs for the report is a `Tool`, which goes above the text that it prints.
 - `rappel run` alone logs: `stay` starts `Logging` before `start`. The
   other commands log nothing. They fail with `CommandError`, whose text
   carries the cause, and `main` prints it once, as `rappel: ` and its

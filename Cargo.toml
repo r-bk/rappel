@@ -28,6 +28,7 @@ repository = "https://github.com/r-bk/rappel"
 publish = false
 
 [workspace.dependencies]
+flate2 = "1.1"
 fontconfig = { version = "0.11", features = ["dlopen"] }
 insta = { version = "1", default-features = false }
 png = "0.18"
